@@ -799,7 +799,7 @@ pub fn setClipboard(
     const text = textContent(contents);
     const html = htmlContent(contents);
     const preview = text orelse html orelse return;
-    if (confirm and !self.confirmClipboard(.write, preview)) return;
+    if (confirm and !self.confirmClipboard(.write, preview, false)) return;
     const alloc = self.app.core_app.alloc;
     switch (clipboard_type) {
         .standard => try clipboard.writeTextAndHtml(alloc, self.hwnd, text, html),
@@ -873,8 +873,7 @@ fn completeClipboard(
                 .osc_52_read, .kitty_read => .read,
                 .osc_52_write, .kitty_write => .write,
             };
-            if (err == error.UnsafePastePassword) self.secure_input = true;
-            if (!self.confirmClipboard(prompt, preview)) {
+            if (!self.confirmClipboard(prompt, preview, err == error.UnsafePastePassword)) {
                 self.core_surface.denyClipboardRequest(req);
                 return;
             }
@@ -890,7 +889,7 @@ fn completeClipboard(
 
 const ClipboardPrompt = enum { paste, read, write };
 
-fn confirmClipboard(self: *Surface, prompt: ClipboardPrompt, text: []const u8) bool {
+fn confirmClipboard(self: *Surface, prompt: ClipboardPrompt, text: []const u8, password_input: bool) bool {
     const alloc = self.app.core_app.alloc;
     const title: []const u8, const body: []const u8 = switch (prompt) {
         .paste => .{
@@ -907,7 +906,7 @@ fn confirmClipboard(self: *Surface, prompt: ClipboardPrompt, text: []const u8) b
         },
     };
 
-    const hide_preview = prompt == .paste and self.secure_input;
+    const hide_preview = prompt == .paste and (self.secure_input or self.app.secure_input or password_input);
     const message: ?[]u8 = if (hide_preview) null else blk: {
         var end = @min(text.len, 1024);
         while (end < text.len and end > 0 and (text[end] & 0xC0) == 0x80) end -= 1;

@@ -4701,13 +4701,13 @@ const Clipboard = struct {
         self: *Surface,
         req: apprt.ClipboardRequest,
         contents: anytype,
-        blur: bool,
+        password_input: bool,
     ) void {
         const dialog = gobject.ext.newInstance(
             ClipboardConfirmationDialog,
             .{
                 .request = &req,
-                .blur = blur,
+                .blur = password_input,
                 .@"can-remember" = switch (req) {
                     .osc_52_read, .osc_52_write => true,
 

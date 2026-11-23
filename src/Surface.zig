@@ -267,6 +267,12 @@ const Mouse = struct {
     /// once the cursor drags to a different cell or outside the viewport.
     double_click_point: ?terminal.point.Coordinate = null,
 
+    /// Returns true if the given mods match our mods. Only binding
+    /// modifiers are compared because those are all that we store.
+    fn modsEqual(self: *const Mouse, mods: input.Mods) bool {
+        return self.mods.equal(mods.binding());
+    }
+
     /// Return the left-click pin only if it still belongs to the active screen.
     fn activeLeftClickPin(self: *const Mouse, screens: *const terminal.ScreenSet) ?*terminal.Pin {
         return self.selection_gesture.validatedLeftClickPin(screens);
@@ -1625,7 +1631,7 @@ fn searchCallback_(
 /// The renderer state mutex MUST NOT be held.
 fn modsChanged(self: *Surface, mods: input.Mods) void {
     // The only place we keep track of mods currently is on the mouse.
-    if (!self.mouse.mods.equal(mods)) {
+    if (!self.mouse.modsEqual(mods)) {
         // The mouse mods only contain binding modifiers since we don't
         // want caps/num lock or sided modifiers to affect the mouse.
         self.mouse.mods = mods.binding();
@@ -2875,7 +2881,7 @@ pub fn keyCallback(
 
     // If our mouse modifiers change we may need to change our
     // link highlight state.
-    if (!self.mouse.mods.equal(event.mods)) mouse_mods: {
+    if (!self.mouse.modsEqual(event.mods)) mouse_mods: {
         // Update our modifiers, this will update mouse mods too
         self.modsChanged(event.mods);
 
@@ -6079,9 +6085,9 @@ pub const CompleteClipboard = struct {
 /// Call this to complete a clipboard request sent to apprt. This should
 /// only be called once for each request.
 ///
-/// If `complete.confirmed` is false then this may return either an
-/// UnsafePaste or UnauthorizedPaste error, depending on the type of
-/// clipboard request. The request state remains alive in that case so
+/// If `complete.confirmed` is false then this may return an
+/// UnsafePaste, UnsafePastePassword, or UnauthorizedPaste error, depending
+/// on the request and password input state. The request remains alive so
 /// the apprt can run its confirmation flow.
 pub fn completeClipboardRequest(
     self: *Surface,
@@ -6372,6 +6378,8 @@ fn completeClipboardPaste(
 
         if (unsafe) {
             log.info("potentially unsafe paste detected, rejecting until confirmation", .{});
+            // Snapshot this while holding the terminal lock so the prompt
+            // does not reveal a password even if input mode changes later.
             return if (self.io.terminal.flags.password_input)
                 error.UnsafePastePassword
             else
@@ -6751,6 +6759,29 @@ pub fn getProcessInfo(self: *Surface, comptime info: ProcessInfo) ?ProcessInfo.T
     return self.io.getProcessInfo(info);
 }
 
+test "unsafe paste confirmation preserves password input state" {
+    const testing = std.testing;
+    const surface = try testing.allocator.create(Surface);
+    defer testing.allocator.destroy(surface);
+    var mutex: std.Io.Mutex = .init;
+    surface.renderer_state.mutex = &mutex;
+    surface.io.terminal = try terminal.Terminal.init(testing.io, testing.allocator, .{
+        .cols = 80,
+        .rows = 24,
+    });
+    defer surface.io.terminal.deinit(testing.allocator);
+    surface.config.clipboard_paste_protection = true;
+    surface.config.clipboard_paste_bracketed_safe = true;
+
+    for ([_]bool{ false, true }) |password_input| {
+        surface.io.terminal.flags.password_input = password_input;
+        try testing.expectError(
+            if (password_input) error.UnsafePastePassword else error.UnsafePaste,
+            surface.completeClipboardPaste("ghostty-test-only\n", false),
+        );
+    }
+}
+
 test "queueIo frees allocated writes in readonly mode" {
     const testing = std.testing;
 
@@ -6774,6 +6805,20 @@ test "Mouse.click_state holds every button" {
     for (mouse.click_state) |state| {
         try std.testing.expectEqual(.press, state);
     }
+}
+
+test "Mouse.modsEqual ignores lock and sided mods" {
+    const testing = std.testing;
+    const mouse: Mouse = .{ .mods = .{ .shift = true } };
+    try testing.expect(mouse.modsEqual(.{ .shift = true }));
+    try testing.expect(mouse.modsEqual(.{ .shift = true, .num_lock = true }));
+    try testing.expect(mouse.modsEqual(.{ .shift = true, .caps_lock = true }));
+    try testing.expect(mouse.modsEqual(.{
+        .shift = true,
+        .sides = .{ .shift = .right },
+    }));
+    try testing.expect(!mouse.modsEqual(.{}));
+    try testing.expect(!mouse.modsEqual(.{ .shift = true, .ctrl = true }));
 }
 
 test "promptClickRelativeRow" {

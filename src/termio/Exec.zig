@@ -1462,8 +1462,10 @@ pub const ReadThread = struct {
         /// write end is used by the parse stage, the read end is
         /// polled by the gather stage. -1 when unavailable, in which
         /// case bridge polls are bounded by their timeout only.
-        idle_read_fd: posix.fd_t = -1,
-        idle_write_fd: posix.fd_t = -1,
+        idle_read_fd: if (builtin.target.os.tag == .windows) void else posix.fd_t =
+            if (builtin.target.os.tag == .windows) {} else -1,
+        idle_write_fd: if (builtin.target.os.tag == .windows) void else posix.fd_t =
+            if (builtin.target.os.tag == .windows) {} else -1,
 
         /// Set by the gather stage when the stream is over (quit
         /// signal, EOF, or pty error). The parse stage drains any
@@ -1842,6 +1844,7 @@ pub const ReadThread = struct {
 
     fn threadMainWindows(fd: Pty.Fd, io: *termio.Termio, quit: Pty.Fd) void {
         defer closeFd(quit);
+        windows.setThreadQos(.initiated);
 
         // Setup our crash metadata
         crash.sentry.thread_state = .{
@@ -1850,23 +1853,148 @@ pub const ReadThread = struct {
         };
         defer crash.sentry.thread_state = null;
 
-        var buf: [64 * 1024]u8 = undefined;
-        while (true) {
-            switch (readWindows(fd, &buf)) {
-                .data => |data| {
-                    @call(.always_inline, termio.Termio.processOutput, .{ io, data });
+        var pipeline: Pipeline = .{};
 
-                    // See threadMainPosix: hand the renderer state mutex
-                    // off if the renderer is waiting, since this loop
-                    // would otherwise starve it under heavy output.
-                    io.renderer_state.yieldToDemand(global.io());
-                },
-                .done => return,
+        const gather_thread = std.Thread.spawn(
+            .{},
+            gatherMainWindows,
+            .{ fd, quit, &pipeline },
+        ) catch |err| {
+            log.err("read thread exiting, failed to spawn gather thread err={}", .{err});
+            return;
+        };
+        defer {
+            _ = windows.exp.kernel32.CancelIoEx(fd, null);
+            gather_thread.join();
+        }
+        gather_thread.setName(global.io(), "io-gather") catch {};
+
+        while (true) {
+            const batch: []const u8 = batch: {
+                pipeline.mutex.lockUncancelable(global.io());
+                defer pipeline.mutex.unlock(global.io());
+                while (pipeline.count == 0) {
+                    if (pipeline.done) return;
+                    pipeline.batch_ready.waitUncancelable(global.io(), &pipeline.mutex);
+                }
+                const slot = pipeline.tail;
+                break :batch pipeline.bufs[slot][0..pipeline.lens[slot]];
+            };
+
+            @call(.always_inline, termio.Termio.processOutput, .{ io, batch });
+
+            {
+                pipeline.mutex.lockUncancelable(global.io());
+                pipeline.tail = (pipeline.tail + 1) % buffer_count;
+                pipeline.count -= 1;
+                pipeline.mutex.unlock(global.io());
+                pipeline.slot_free.signal(global.io());
+            }
+
+            // See threadMainPosix: hand the renderer state mutex off if the
+            // renderer is waiting, since this loop would otherwise starve it
+            // under heavy output.
+            io.renderer_state.yieldToDemand(global.io());
+        }
+    }
+
+    fn gatherMainWindows(fd: Pty.Fd, quit: Pty.Fd, pipeline: *Pipeline) void {
+        windows.setThreadQos(.initiated);
+        defer {
+            pipeline.mutex.lockUncancelable(global.io());
+            pipeline.done = true;
+            pipeline.mutex.unlock(global.io());
+            pipeline.batch_ready.broadcast(global.io());
+        }
+
+        while (true) {
+            const buf: *[buffer_capacity]u8 = buf: {
+                pipeline.mutex.lockUncancelable(global.io());
+                defer pipeline.mutex.unlock(global.io());
+                var waited = false;
+                while (pipeline.count == buffer_count) {
+                    waited = true;
+                    pipeline.slot_free.waitUncancelable(global.io(), &pipeline.mutex);
+                }
+                if (waited and quitRequestedWindows(quit)) return;
+                break :buf &pipeline.bufs[pipeline.head];
+            };
+
+            var total: usize = 0;
+            var fatal = false;
+
+            switch (readWindows(fd, buf)) {
+                .data => |data| total = data.len,
+                .done => fatal = true,
                 .aborted => if (quitRequestedWindows(quit)) {
                     log.info("read thread got quit signal", .{});
                     return;
-                },
+                } else continue,
             }
+
+            // Publish immediately when the parser is idle or the read was small
+            // so interactive keystrokes pay zero coalescing latency. When the
+            // parser is busy on a bulk stream, drain queued pipe bytes up to
+            // buffer_capacity within gather_budget_ns.
+            if (!fatal and total >= bridge_threshold and total < buffer_capacity) {
+                const parser_busy = blk: {
+                    pipeline.mutex.lockUncancelable(global.io());
+                    defer pipeline.mutex.unlock(global.io());
+                    break :blk pipeline.count > 0;
+                };
+
+                if (parser_busy) {
+                    const bridge_start = std.Io.Timestamp.now(global.io(), .awake);
+                    var spins: usize = 0;
+                    coalesce: while (total < buffer_capacity) {
+                        var avail: windows.DWORD = 0;
+                        if (windows.exp.kernel32.PeekNamedPipe(fd, null, 0, null, &avail, null) == windows.FALSE) {
+                            break :coalesce;
+                        }
+                        if (avail > 0) {
+                            spins = 0;
+                            switch (readWindows(fd, buf[total..])) {
+                                .data => |more| total += more.len,
+                                .done => {
+                                    fatal = true;
+                                    break :coalesce;
+                                },
+                                .aborted => {
+                                    if (quitRequestedWindows(quit)) {
+                                        log.info("read thread got quit signal", .{});
+                                        fatal = true;
+                                    }
+                                    break :coalesce;
+                                },
+                            }
+                            continue :coalesce;
+                        }
+
+                        if (spins >= bridge_spin_max) break :coalesce;
+                        if (bridge_start.durationTo(std.Io.Timestamp.now(global.io(), .awake)).toNanoseconds() >= gather_budget_ns) {
+                            break :coalesce;
+                        }
+                        {
+                            pipeline.mutex.lockUncancelable(global.io());
+                            defer pipeline.mutex.unlock(global.io());
+                            if (pipeline.count == 0) break :coalesce;
+                        }
+                        spins += 1;
+                        std.Thread.yield() catch {};
+                    }
+                }
+            }
+
+            if (total > 0) {
+                pipeline.mutex.lockUncancelable(global.io());
+                pipeline.lens[pipeline.head] = total;
+                pipeline.head = (pipeline.head + 1) % buffer_count;
+                pipeline.count += 1;
+                pipeline.mutex.unlock(global.io());
+                pipeline.batch_ready.signal(global.io());
+            }
+
+            if (fatal) return;
         }
     }
 

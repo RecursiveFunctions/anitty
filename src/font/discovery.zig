@@ -988,6 +988,22 @@ pub const Windows = struct {
 
     lib: Library,
 
+    var prewarm_started: std.atomic.Value(bool) = .init(false);
+
+    pub fn prewarm() void {
+        if (prewarm_started.swap(true, .acq_rel)) return;
+        const thread = std.Thread.spawn(.{}, struct {
+            fn run() void {
+                windows.setThreadQos(.utility);
+                _ = Index.get() catch |err| {
+                    log.warn("font index prewarm failed err={}", .{err});
+                };
+            }
+        }.run, .{}) catch return;
+        thread.setName(global.io(), "font-prewarm") catch {};
+        thread.detach();
+    }
+
     pub fn init(lib: Library) Windows {
         return .{ .lib = lib };
     }
@@ -1249,12 +1265,462 @@ pub const Windows = struct {
         var instance: ?Index = null;
         var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
 
+        const cache_magic = "ANF1".*;
+        const cache_version: u32 = 1;
+        const header_size: usize = 36;
+        const coverage_record_size: usize = 16 * 8 + 1;
+        const entry_record_size: usize = 52;
+        const alt_ref_record_size: usize = 8;
+
+        const StringRef = struct { off: u32, len: u32 };
+
         fn get() !*const Index {
             mutex.lockUncancelable(global.io());
             defer mutex.unlock(global.io());
             if (instance) |*v| return v;
-            instance = try build(arena.allocator());
+
+            const fingerprint = computeFingerprint();
+            if (fingerprint) |fp| {
+                if (loadCache(arena.allocator(), fp)) |cached| {
+                    instance = cached;
+                    return &instance.?;
+                }
+            }
+
+            const built = try build(arena.allocator());
+            if (fingerprint) |fp| saveCache(&built, fp);
+            instance = built;
             return &instance.?;
+        }
+
+        fn cacheFilePath(alloc: Allocator) ?[]u8 {
+            const local = global.environ().getAlloc(alloc, "LOCALAPPDATA") catch return null;
+            defer alloc.free(local);
+            return std.fs.path.join(alloc, &.{ local, "ghostty", "cache", "font-index-v1.bin" }) catch null;
+        }
+
+        fn dirMtime(path: []const u8) ?windows.FILETIME {
+            var buf: [windows.MAX_PATH + 16]u16 = undefined;
+            const len = std.unicode.utf8ToUtf16Le(&buf, path) catch return null;
+            if (len >= buf.len) return null;
+            buf[len] = 0;
+            var data: windows.WIN32_FILE_ATTRIBUTE_DATA = undefined;
+            if (windows.exp.kernel32.GetFileAttributesExW(
+                @ptrCast(&buf),
+                .GetFileExInfoStandard,
+                &data,
+            ) == windows.FALSE) return null;
+            return data.ftLastWriteTime;
+        }
+
+        fn registryStamp(root: windows.HKEY, allow_missing: bool) ?struct { count: u32, mtime: windows.FILETIME } {
+            var key: windows.HKEY = undefined;
+            const rc = windows.exp.advapi32.RegOpenKeyExW(
+                root,
+                std.unicode.utf8ToUtf16LeStringLiteral("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"),
+                0,
+                windows.KEY_READ,
+                &key,
+            );
+            if (rc != 0) {
+                if (allow_missing and rc == windows.ERROR_FILE_NOT_FOUND) {
+                    return .{ .count = 0, .mtime = .{ .dwLowDateTime = 0, .dwHighDateTime = 0 } };
+                }
+                return null;
+            }
+            defer _ = windows.exp.advapi32.RegCloseKey(key);
+
+            var values: u32 = 0;
+            var ft: windows.FILETIME = .{ .dwLowDateTime = 0, .dwHighDateTime = 0 };
+            if (windows.exp.advapi32.RegQueryInfoKeyW(
+                key,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                &values,
+                null,
+                null,
+                null,
+                &ft,
+            ) != 0) return null;
+            return .{ .count = values, .mtime = ft };
+        }
+
+        fn computeFingerprint() ?u64 {
+            var arena_tmp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer arena_tmp.deinit();
+            const tmp = arena_tmp.allocator();
+
+            const sys_dir = fontsDir(tmp, "SYSTEMROOT", "\\Fonts") orelse return null;
+            const sys_mtime = dirMtime(sys_dir) orelse return null;
+
+            const local_base = global.environ().getAlloc(tmp, "LOCALAPPDATA") catch return null;
+            const user_dir = std.mem.concat(tmp, u8, &.{ local_base, "\\Microsoft\\Windows\\Fonts" }) catch return null;
+            const user_mtime = dirMtime(user_dir) orelse windows.FILETIME{ .dwLowDateTime = 0, .dwHighDateTime = 0 };
+
+            const hklm = registryStamp(windows.HKEY_LOCAL_MACHINE, false) orelse return null;
+            const hkcu = registryStamp(windows.HKEY_CURRENT_USER, true) orelse return null;
+
+            var hasher = std.hash.Wyhash.init(0);
+            var buf: [8]u8 = undefined;
+            const hashU32 = struct {
+                fn f(h: *std.hash.Wyhash, b: *[8]u8, v: u32) void {
+                    std.mem.writeInt(u32, b[0..4], v, .little);
+                    h.update(b[0..4]);
+                }
+            }.f;
+
+            hashU32(&hasher, &buf, cache_version);
+            hashU32(&hasher, &buf, @backingInt(userLocale()));
+            hashU32(&hasher, &buf, sys_mtime.dwLowDateTime);
+            hashU32(&hasher, &buf, sys_mtime.dwHighDateTime);
+            hashU32(&hasher, &buf, user_mtime.dwLowDateTime);
+            hashU32(&hasher, &buf, user_mtime.dwHighDateTime);
+            hashU32(&hasher, &buf, hklm.count);
+            hashU32(&hasher, &buf, hklm.mtime.dwLowDateTime);
+            hashU32(&hasher, &buf, hklm.mtime.dwHighDateTime);
+            hashU32(&hasher, &buf, hkcu.count);
+            hashU32(&hasher, &buf, hkcu.mtime.dwLowDateTime);
+            hashU32(&hasher, &buf, hkcu.mtime.dwHighDateTime);
+            return hasher.final();
+        }
+
+        fn loadCache(alloc: Allocator, expected_fingerprint: u64) ?Index {
+            const io = global.io();
+            const start = std.Io.Timestamp.now(io, .awake);
+
+            const path = cacheFilePath(std.heap.page_allocator) orelse return null;
+            defer std.heap.page_allocator.free(path);
+
+            var file = std.Io.Dir.openFileAbsolute(io, path, .{}) catch return null;
+            defer file.close(io);
+
+            var read_buf: [8192]u8 = undefined;
+            var reader = file.reader(io, &read_buf);
+            const bytes = reader.interface.allocRemaining(std.heap.page_allocator, .limited(32 * 1024 * 1024)) catch return null;
+            defer std.heap.page_allocator.free(bytes);
+
+            const idx = deserializeCache(alloc, bytes, expected_fingerprint) catch return null;
+            const elapsed = start.durationTo(std.Io.Timestamp.now(io, .awake));
+            log.info("loaded {d} cached font faces in {d}ms", .{
+                idx.entries.len,
+                @divTrunc(elapsed.toNanoseconds(), std.time.ns_per_ms),
+            });
+            return idx;
+        }
+
+        fn saveCache(index: *const Index, fingerprint: u64) void {
+            const io = global.io();
+            const gpa = std.heap.page_allocator;
+            const path = cacheFilePath(gpa) orelse return;
+            defer gpa.free(path);
+
+            const dir_path = std.fs.path.dirname(path) orelse return;
+            std.Io.Dir.cwd().createDirPath(io, dir_path) catch return;
+
+            const bytes = serializeCache(gpa, index, fingerprint) catch return;
+            defer gpa.free(bytes);
+
+            const tmp_path = std.fmt.allocPrint(gpa, "{s}.tmp.{d}", .{ path, windows.GetCurrentProcessId() }) catch return;
+            defer gpa.free(tmp_path);
+
+            {
+                var file = std.Io.Dir.createFileAbsolute(io, tmp_path, .{}) catch return;
+                var closed = false;
+                defer if (!closed) file.close(io);
+                var write_buf: [8192]u8 = undefined;
+                var writer = file.writer(io, &write_buf);
+                writer.interface.writeAll(bytes) catch {
+                    file.close(io);
+                    closed = true;
+                    std.Io.Dir.deleteFileAbsolute(io, tmp_path) catch {};
+                    return;
+                };
+                writer.interface.flush() catch {
+                    file.close(io);
+                    closed = true;
+                    std.Io.Dir.deleteFileAbsolute(io, tmp_path) catch {};
+                    return;
+                };
+                file.close(io);
+                closed = true;
+            }
+
+            const tmp_w = std.unicode.utf8ToUtf16LeAllocZ(gpa, tmp_path) catch {
+                std.Io.Dir.deleteFileAbsolute(io, tmp_path) catch {};
+                return;
+            };
+            defer gpa.free(tmp_w);
+            const path_w = std.unicode.utf8ToUtf16LeAllocZ(gpa, path) catch {
+                std.Io.Dir.deleteFileAbsolute(io, tmp_path) catch {};
+                return;
+            };
+            defer gpa.free(path_w);
+
+            if (windows.exp.kernel32.MoveFileExW(tmp_w.ptr, path_w.ptr, windows.MOVEFILE_REPLACE_EXISTING) == windows.FALSE) {
+                std.Io.Dir.deleteFileAbsolute(io, tmp_path) catch {};
+            }
+        }
+
+        fn serializeCache(alloc: Allocator, index: *const Index, fingerprint: u64) Allocator.Error![]u8 {
+            var cov_map: std.AutoHashMapUnmanaged(*const Coverage, u32) = .empty;
+            defer cov_map.deinit(alloc);
+            var covs: std.ArrayList(*const Coverage) = .empty;
+            defer covs.deinit(alloc);
+            var strs: std.ArrayList(u8) = .empty;
+            defer strs.deinit(alloc);
+            var alt_refs: std.ArrayList(StringRef) = .empty;
+            defer alt_refs.deinit(alloc);
+
+            const addStr = struct {
+                fn f(list: *std.ArrayList(u8), a: Allocator, s: []const u8) Allocator.Error!StringRef {
+                    const off: u32 = @intCast(list.items.len);
+                    try list.appendSlice(a, s);
+                    return .{ .off = off, .len = @intCast(s.len) };
+                }
+            }.f;
+
+            const addZStr = struct {
+                fn f(list: *std.ArrayList(u8), a: Allocator, s: [:0]const u8) Allocator.Error!StringRef {
+                    const off: u32 = @intCast(list.items.len);
+                    try list.appendSlice(a, s);
+                    try list.append(a, 0);
+                    return .{ .off = off, .len = @intCast(s.len) };
+                }
+            }.f;
+
+            const SerializedMeta = struct {
+                path: StringRef,
+                family: StringRef,
+                style: StringRef,
+                full_name: StringRef,
+                alt_start: u32,
+                alt_count: u32,
+                face_index: i32,
+                coverage_idx: u32,
+                weight: u16,
+                flags: u8,
+            };
+
+            var metas = try alloc.alloc(SerializedMeta, index.entries.len);
+            defer alloc.free(metas);
+
+            for (index.entries, 0..) |entry, i| {
+                const gop = try cov_map.getOrPut(alloc, entry.coverage);
+                if (!gop.found_existing) {
+                    gop.value_ptr.* = @intCast(covs.items.len);
+                    try covs.append(alloc, entry.coverage);
+                }
+
+                const alt_start: u32 = @intCast(alt_refs.items.len);
+                for (entry.alt_names) |alt| {
+                    try alt_refs.append(alloc, try addStr(&strs, alloc, alt));
+                }
+
+                var flags: u8 = 0;
+                if (entry.bold) flags |= 1 << 0;
+                if (entry.italic) flags |= 1 << 1;
+                if (entry.monospace) flags |= 1 << 2;
+                if (entry.variable) flags |= 1 << 3;
+                if (entry.color) flags |= 1 << 4;
+
+                metas[i] = .{
+                    .path = try addZStr(&strs, alloc, entry.path),
+                    .family = try addStr(&strs, alloc, entry.family),
+                    .style = try addStr(&strs, alloc, entry.style),
+                    .full_name = try addStr(&strs, alloc, entry.full_name),
+                    .alt_start = alt_start,
+                    .alt_count = @intCast(entry.alt_names.len),
+                    .face_index = entry.face_index,
+                    .coverage_idx = gop.value_ptr.*,
+                    .weight = entry.weight,
+                    .flags = flags,
+                };
+            }
+
+            const total_len = header_size +
+                covs.items.len * coverage_record_size +
+                metas.len * entry_record_size +
+                alt_refs.items.len * alt_ref_record_size +
+                strs.items.len;
+
+            const out = try alloc.alloc(u8, total_len);
+            errdefer alloc.free(out);
+
+            @memcpy(out[0..4], &cache_magic);
+            std.mem.writeInt(u32, out[4..8], cache_version, .little);
+            std.mem.writeInt(u64, out[8..16], fingerprint, .little);
+            out[16] = @backingInt(index.locale);
+            out[17] = 0;
+            out[18] = 0;
+            out[19] = 0;
+            std.mem.writeInt(u32, out[20..24], @intCast(metas.len), .little);
+            std.mem.writeInt(u32, out[24..28], @intCast(covs.items.len), .little);
+            std.mem.writeInt(u32, out[28..32], @intCast(alt_refs.items.len), .little);
+            std.mem.writeInt(u32, out[32..36], @intCast(strs.items.len), .little);
+
+            var pos: usize = header_size;
+            for (covs.items) |cov| {
+                var words: [16]u64 = @splat(0);
+                for (0..Coverage.pages) |p| {
+                    if (cov.set.isSet(p)) {
+                        words[p >> 6] |= @as(u64, 1) << @intCast(p & 63);
+                    }
+                }
+                for (words) |w| {
+                    std.mem.writeInt(u64, out[pos..][0..8], w, .little);
+                    pos += 8;
+                }
+                out[pos] = @intFromBool(cov.high);
+                pos += 1;
+            }
+
+            for (metas) |m| {
+                std.mem.writeInt(u32, out[pos..][0..4], m.path.off, .little);
+                std.mem.writeInt(u32, out[pos + 4 ..][0..4], m.path.len, .little);
+                std.mem.writeInt(u32, out[pos + 8 ..][0..4], m.family.off, .little);
+                std.mem.writeInt(u32, out[pos + 12 ..][0..4], m.family.len, .little);
+                std.mem.writeInt(u32, out[pos + 16 ..][0..4], m.style.off, .little);
+                std.mem.writeInt(u32, out[pos + 20 ..][0..4], m.style.len, .little);
+                std.mem.writeInt(u32, out[pos + 24 ..][0..4], m.full_name.off, .little);
+                std.mem.writeInt(u32, out[pos + 28 ..][0..4], m.full_name.len, .little);
+                std.mem.writeInt(u32, out[pos + 32 ..][0..4], m.alt_start, .little);
+                std.mem.writeInt(u32, out[pos + 36 ..][0..4], m.alt_count, .little);
+                std.mem.writeInt(i32, out[pos + 40 ..][0..4], m.face_index, .little);
+                std.mem.writeInt(u32, out[pos + 44 ..][0..4], m.coverage_idx, .little);
+                std.mem.writeInt(u16, out[pos + 48 ..][0..2], m.weight, .little);
+                out[pos + 50] = m.flags;
+                out[pos + 51] = 0;
+                pos += entry_record_size;
+            }
+
+            for (alt_refs.items) |r| {
+                std.mem.writeInt(u32, out[pos..][0..4], r.off, .little);
+                std.mem.writeInt(u32, out[pos + 4 ..][0..4], r.len, .little);
+                pos += alt_ref_record_size;
+            }
+
+            @memcpy(out[pos..][0..strs.items.len], strs.items);
+            return out;
+        }
+
+        fn deserializeCache(
+            alloc: Allocator,
+            bytes: []const u8,
+            expected_fingerprint: u64,
+        ) (Allocator.Error || error{InvalidCache})!Index {
+            if (bytes.len < header_size) return error.InvalidCache;
+            if (!std.mem.eql(u8, bytes[0..4], &cache_magic)) return error.InvalidCache;
+            if (std.mem.readInt(u32, bytes[4..8], .little) != cache_version) return error.InvalidCache;
+            if (std.mem.readInt(u64, bytes[8..16], .little) != expected_fingerprint) return error.InvalidCache;
+
+            const locale = std.enums.fromInt(Locale, bytes[16]) orelse return error.InvalidCache;
+            const entry_count: usize = std.mem.readInt(u32, bytes[20..24], .little);
+            const cov_count: usize = std.mem.readInt(u32, bytes[24..28], .little);
+            const alt_ref_count: usize = std.mem.readInt(u32, bytes[28..32], .little);
+            const str_len: usize = std.mem.readInt(u32, bytes[32..36], .little);
+
+            const cov_bytes = std.math.mul(usize, cov_count, coverage_record_size) catch return error.InvalidCache;
+            const entry_bytes = std.math.mul(usize, entry_count, entry_record_size) catch return error.InvalidCache;
+            const alt_bytes = std.math.mul(usize, alt_ref_count, alt_ref_record_size) catch return error.InvalidCache;
+
+            const cov_off = header_size;
+            const entry_off = std.math.add(usize, cov_off, cov_bytes) catch return error.InvalidCache;
+            const alt_off = std.math.add(usize, entry_off, entry_bytes) catch return error.InvalidCache;
+            const str_off = std.math.add(usize, alt_off, alt_bytes) catch return error.InvalidCache;
+            const total_len = std.math.add(usize, str_off, str_len) catch return error.InvalidCache;
+            if (total_len != bytes.len) return error.InvalidCache;
+
+            const str_buf = try alloc.dupe(u8, bytes[str_off..][0..str_len]);
+            errdefer alloc.free(str_buf);
+
+            const covs = try alloc.alloc(Coverage, cov_count);
+            errdefer alloc.free(covs);
+
+            for (covs, 0..) |*cov, i| {
+                const rec = bytes[cov_off + i * coverage_record_size ..][0..coverage_record_size];
+                cov.* = .{};
+                for (0..16) |w_idx| {
+                    const w = std.mem.readInt(u64, rec[w_idx * 8 ..][0..8], .little);
+                    if (w == 0) continue;
+                    for (0..64) |b| {
+                        if ((w >> @intCast(b)) & 1 != 0) {
+                            cov.set.set((w_idx << 6) | b);
+                        }
+                    }
+                }
+                cov.high = rec[16 * 8] != 0;
+            }
+
+            const alt_pool = try alloc.alloc([]const u8, alt_ref_count);
+            errdefer alloc.free(alt_pool);
+
+            const sliceStr = struct {
+                fn f(buf: []const u8, off: u32, len: u32) error{InvalidCache}![]const u8 {
+                    const start: usize = off;
+                    const end = std.math.add(usize, start, len) catch return error.InvalidCache;
+                    if (end > buf.len) return error.InvalidCache;
+                    return buf[start..end];
+                }
+            }.f;
+
+            for (alt_pool, 0..) |*slot, i| {
+                const rec = bytes[alt_off + i * alt_ref_record_size ..][0..alt_ref_record_size];
+                const off = std.mem.readInt(u32, rec[0..4], .little);
+                const len = std.mem.readInt(u32, rec[4..8], .little);
+                slot.* = try sliceStr(str_buf, off, len);
+            }
+
+            const entries = try alloc.alloc(Entry, entry_count);
+            errdefer alloc.free(entries);
+
+            for (entries, 0..) |*entry, i| {
+                const rec = bytes[entry_off + i * entry_record_size ..][0..entry_record_size];
+                const path_off = std.mem.readInt(u32, rec[0..4], .little);
+                const path_len = std.mem.readInt(u32, rec[4..8], .little);
+                const path_end = std.math.add(usize, path_off, path_len) catch return error.InvalidCache;
+                if (path_end >= str_buf.len or str_buf[path_end] != 0) return error.InvalidCache;
+
+                const family = try sliceStr(str_buf, std.mem.readInt(u32, rec[8..12], .little), std.mem.readInt(u32, rec[12..16], .little));
+                const style = try sliceStr(str_buf, std.mem.readInt(u32, rec[16..20], .little), std.mem.readInt(u32, rec[20..24], .little));
+                const full_name = try sliceStr(str_buf, std.mem.readInt(u32, rec[24..28], .little), std.mem.readInt(u32, rec[28..32], .little));
+
+                const alt_start: usize = std.mem.readInt(u32, rec[32..36], .little);
+                const alt_count: usize = std.mem.readInt(u32, rec[36..40], .little);
+                const alt_end = std.math.add(usize, alt_start, alt_count) catch return error.InvalidCache;
+                if (alt_end > alt_pool.len) return error.InvalidCache;
+
+                const face_index = std.mem.readInt(i32, rec[40..44], .little);
+                const cov_idx = std.mem.readInt(u32, rec[44..48], .little);
+                if (cov_idx >= covs.len) return error.InvalidCache;
+
+                const weight = std.mem.readInt(u16, rec[48..50], .little);
+                const flags = rec[50];
+
+                entry.* = .{
+                    .path = str_buf[path_off..path_end :0],
+                    .face_index = face_index,
+                    .family = family,
+                    .alt_names = alt_pool[alt_start..alt_end],
+                    .style = style,
+                    .full_name = full_name,
+                    .weight = weight,
+                    .bold = (flags & (1 << 0)) != 0,
+                    .italic = (flags & (1 << 1)) != 0,
+                    .monospace = (flags & (1 << 2)) != 0,
+                    .variable = (flags & (1 << 3)) != 0,
+                    .color = (flags & (1 << 4)) != 0,
+                    .coverage = &covs[cov_idx],
+                };
+            }
+
+            return .{
+                .entries = entries,
+                .locale = locale,
+            };
         }
 
         fn build(alloc: Allocator) !Index {
@@ -1991,4 +2457,90 @@ fn testInk(alloc: Allocator, lib: Library, deferred: *DeferredFace, cp: u32) !u6
     var sum: u64 = 0;
     for (atlas.data) |v| sum += v;
     return sum;
+}
+
+test "windows font index cache round-trip and validation" {
+    const testing = std.testing;
+
+    var cov = Windows.Coverage{ .high = true };
+    cov.set.set(0);
+    cov.set.set(0x65);
+    cov.set.set(1023);
+
+    const alts = [_][]const u8{ "Cascadia Mono NF", "CaskaydiaMono" };
+    const entries = [_]Windows.Entry{
+        .{
+            .path = "C:\\Windows\\Fonts\\CascadiaMono.ttf",
+            .face_index = 0,
+            .family = "Cascadia Mono",
+            .alt_names = &alts,
+            .style = "Regular",
+            .full_name = "Cascadia Mono Regular",
+            .weight = 400,
+            .bold = false,
+            .italic = false,
+            .monospace = true,
+            .variable = true,
+            .color = false,
+            .coverage = &cov,
+        },
+        .{
+            .path = "C:\\Windows\\Fonts\\seguiemj.ttf",
+            .face_index = 1,
+            .family = "Segoe UI Emoji",
+            .alt_names = &.{},
+            .style = "Regular",
+            .full_name = "Segoe UI Emoji",
+            .weight = 400,
+            .bold = false,
+            .italic = false,
+            .monospace = false,
+            .variable = false,
+            .color = true,
+            .coverage = &cov,
+        },
+    };
+    const original: Windows.Index = .{
+        .entries = &entries,
+        .locale = .ja,
+    };
+
+    const fp: u64 = 0x0123_4567_89AB_CDEF;
+    const bytes = try Windows.Index.serializeCache(testing.allocator, &original, fp);
+    defer testing.allocator.free(bytes);
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const decoded = try Windows.Index.deserializeCache(arena.allocator(), bytes, fp);
+
+    try testing.expectEqual(Windows.Locale.ja, decoded.locale);
+    try testing.expectEqual(original.entries.len, decoded.entries.len);
+    try testing.expectEqualStrings(original.entries[0].path, decoded.entries[0].path);
+    try testing.expectEqualStrings(original.entries[0].family, decoded.entries[0].family);
+    try testing.expectEqualStrings(original.entries[0].full_name, decoded.entries[0].full_name);
+    try testing.expectEqual(@as(usize, 2), decoded.entries[0].alt_names.len);
+    try testing.expectEqualStrings("Cascadia Mono NF", decoded.entries[0].alt_names[0]);
+    try testing.expectEqualStrings("CaskaydiaMono", decoded.entries[0].alt_names[1]);
+    try testing.expect(decoded.entries[0].monospace);
+    try testing.expect(decoded.entries[0].variable);
+    try testing.expect(!decoded.entries[0].color);
+    try testing.expect(decoded.entries[1].color);
+    try testing.expect(decoded.entries[0].coverage == decoded.entries[1].coverage);
+    try testing.expect(decoded.entries[0].coverage.mayHave(0x0041));
+    try testing.expect(decoded.entries[0].coverage.mayHave(0x6500));
+    try testing.expect(decoded.entries[0].coverage.mayHave(0x3FF00));
+    try testing.expect(decoded.entries[0].coverage.mayHave(0x40000));
+    try testing.expect(!decoded.entries[0].coverage.mayHave(0x0100));
+
+    // Fingerprint mismatch rejected
+    try testing.expectError(error.InvalidCache, Windows.Index.deserializeCache(arena.allocator(), bytes, fp ^ 1));
+
+    // Truncated cache rejected
+    try testing.expectError(error.InvalidCache, Windows.Index.deserializeCache(arena.allocator(), bytes[0 .. bytes.len - 1], fp));
+
+    // Corrupt magic rejected
+    const bad_magic = try testing.allocator.dupe(u8, bytes);
+    defer testing.allocator.free(bad_magic);
+    bad_magic[0] = 'X';
+    try testing.expectError(error.InvalidCache, Windows.Index.deserializeCache(arena.allocator(), bad_magic, fp));
 }

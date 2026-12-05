@@ -73,8 +73,8 @@ pub fn complete(self: *const Self, sync: bool) void {
         };
     } else null;
 
-    // Sync after frame draw AND frame present GL calls.
-    gl.finish();
+    // Sync after frame draw AND frame present GL calls when exporting frames.
+    if (presented_frame != null) gl.finish();
 
     // At this point the ExportedFrame is finished and can be shared
     if (presented_frame) |frame| {

@@ -215,11 +215,13 @@ fn prepareContext(getProcAddress: anytype) !void {
         return error.OpenGLOutdated;
     }
 
-    // Enable debug output for the context.
-    try gl.enable(gl.c.GL_DEBUG_OUTPUT);
+    if (comptime builtin.mode == .debug) {
+        // Enable debug output for the context.
+        try gl.enable(gl.c.GL_DEBUG_OUTPUT);
 
-    // Register our debug message callback with the OpenGL context.
-    gl.glad.context.DebugMessageCallback.?(glDebugMessageCallback, null);
+        // Register our debug message callback with the OpenGL context.
+        gl.glad.context.DebugMessageCallback.?(glDebugMessageCallback, null);
+    }
 
     // Enable SRGB framebuffer for linear blending support.
     try gl.enable(gl.c.GL_FRAMEBUFFER_SRGB);

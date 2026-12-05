@@ -257,7 +257,18 @@ fn threadMain_(self: *Thread) !void {
 }
 
 fn setQosClass(self: *const Thread) void {
-    // Thread QoS classes are only relevant on macOS.
+    if (comptime builtin.target.os.tag == .windows) {
+        const qos: internal_os.windows.ThreadQos = if (!self.flags.visible)
+            .utility
+        else if (!self.flags.focused)
+            .initiated
+        else
+            .interactive;
+        internal_os.windows.setThreadQos(qos);
+        return;
+    }
+
+    // Thread QoS classes are otherwise only relevant on macOS.
     if (comptime !builtin.target.os.tag.isDarwin()) return;
 
     const class: internal_os.macos.QosClass = class: {

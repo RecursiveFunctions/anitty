@@ -288,7 +288,7 @@ fn loadExtensionsUncached() !Extensions {
     };
 }
 
-pub const Present = enum { swap_interval, dwm_flush, dxgi_flip, dxgi_warp };
+pub const Present = enum { swap_interval, dwm_flush, none, dxgi_flip, dxgi_warp };
 
 fn qpc() i64 {
     var v: i64 = 0;
@@ -394,13 +394,13 @@ pub const Context = struct {
         defer _ = wglMakeCurrent(null, null);
 
         const mode: Present = mode: {
-            const swapInterval = ext.swapInterval orelse break :mode .dwm_flush;
+            const swapInterval = ext.swapInterval orelse break :mode if (vsync) .dwm_flush else .none;
             const interval: c_int = if (vsync) 1 else 0;
             if (!swapInterval(interval).toBool()) {
                 log.warn("wglSwapIntervalEXT failed interval={}", .{interval});
-                break :mode .dwm_flush;
+                break :mode if (vsync) .dwm_flush else .none;
             }
-            break :mode if (vsync) .swap_interval else .dwm_flush;
+            break :mode if (vsync) .swap_interval else .none;
         };
         log.debug("present policy vsync={} mode={t}", .{ vsync, mode });
 
@@ -454,24 +454,14 @@ pub const Context = struct {
 
     pub fn swapBuffers(self: *Context, width: u32, height: u32) !void {
         if (self.d3d11) |*presenter| {
-            const ReadPixelsFn = *const fn (c_int, c_int, c_int, c_int, c_uint, c_uint, ?*anyopaque) callconv(.winapi) void;
-            if (getProcAddress("glReadPixels")) |proc| {
-                const readPixels: ReadPixelsFn = @ptrCast(proc);
-                presenter.presentFromGL(width, height, self.vsync, readPixels) catch |err| {
-                    log.warn("D3D11 present failed err={}, falling back to WGL SwapBuffers", .{err});
-                    presenter.deinit();
-                    self.d3d11 = null;
-                    self.present_mode = if (self.vsync) .swap_interval else .dwm_flush;
-                    if (!SwapBuffers(self.hdc).toBool()) return error.WglSwapBuffersFailed;
-                    if (self.present_mode == .dwm_flush) _ = DwmFlush();
-                };
-            } else {
+            presenter.presentFromGL(width, height, self.vsync, &getProcAddress) catch |err| {
+                log.warn("D3D11 present failed err={}, falling back to WGL SwapBuffers", .{err});
                 presenter.deinit();
                 self.d3d11 = null;
-                self.present_mode = if (self.vsync) .swap_interval else .dwm_flush;
+                self.present_mode = if (self.vsync) .swap_interval else .none;
                 if (!SwapBuffers(self.hdc).toBool()) return error.WglSwapBuffersFailed;
                 if (self.present_mode == .dwm_flush) _ = DwmFlush();
-            }
+            };
         } else {
             if (!SwapBuffers(self.hdc).toBool()) return error.WglSwapBuffersFailed;
             if (self.present_mode == .dwm_flush) _ = DwmFlush();

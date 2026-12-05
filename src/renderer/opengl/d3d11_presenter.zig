@@ -54,6 +54,9 @@ pub const D3D_FEATURE_LEVEL_10_0: u32 = 0xa000;
 
 pub const D3D11_SDK_VERSION: u32 = 7;
 pub const D3D11_CREATE_DEVICE_BGRA_SUPPORT: u32 = 0x20;
+pub const D3D11_USAGE_DEFAULT: u32 = 0;
+pub const D3D11_BIND_SHADER_RESOURCE: u32 = 0x8;
+pub const D3D11_BIND_RENDER_TARGET: u32 = 0x20;
 
 pub const DXGI_FORMAT_R8G8B8A8_UNORM: u32 = 28;
 pub const DXGI_FORMAT_B8G8R8A8_UNORM: u32 = 87;
@@ -65,6 +68,19 @@ pub const DXGI_ALPHA_MODE_IGNORE: u32 = 3;
 pub const DXGI_SAMPLE_DESC = extern struct {
     Count: u32 = 1,
     Quality: u32 = 0,
+};
+
+pub const D3D11_TEXTURE2D_DESC = extern struct {
+    Width: u32,
+    Height: u32,
+    MipLevels: u32 = 1,
+    ArraySize: u32 = 1,
+    Format: u32 = DXGI_FORMAT_B8G8R8A8_UNORM,
+    SampleDesc: DXGI_SAMPLE_DESC = .{},
+    Usage: u32 = D3D11_USAGE_DEFAULT,
+    BindFlags: u32 = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
+    CPUAccessFlags: u32 = 0,
+    MiscFlags: u32 = 0,
 };
 
 pub const DXGI_SWAP_CHAIN_DESC1 = extern struct {
@@ -221,6 +237,14 @@ pub const ID3D11Device = extern struct {
         QueryInterface: *const fn (*ID3D11Device, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
         AddRef: *const fn (*ID3D11Device) callconv(.winapi) u32,
         Release: *const fn (*ID3D11Device) callconv(.winapi) u32,
+        CreateBuffer: *const anyopaque,
+        CreateTexture1D: *const anyopaque,
+        CreateTexture2D: *const fn (
+            *ID3D11Device,
+            *const D3D11_TEXTURE2D_DESC,
+            ?*const anyopaque,
+            *?*IUnknown,
+        ) callconv(.winapi) HRESULT,
     };
 
     pub fn release(self: *ID3D11Device) void {
@@ -282,7 +306,11 @@ pub const ID3D11DeviceContext = extern struct {
         RSSetViewports: *const anyopaque,
         RSSetScissorRects: *const anyopaque,
         CopySubresourceRegion: *const anyopaque,
-        CopyResource: *const anyopaque,
+        CopyResource: *const fn (
+            *ID3D11DeviceContext,
+            *anyopaque,
+            *anyopaque,
+        ) callconv(.winapi) void,
         UpdateSubresource: *const fn (
             *ID3D11DeviceContext,
             *anyopaque,
@@ -311,6 +339,92 @@ const D3D11CreateDeviceFn = *const fn (
     pFeatureLevel: ?*u32,
     ppImmediateContext: *?*ID3D11DeviceContext,
 ) callconv(.winapi) HRESULT;
+
+const GetProcAddressFn = *const fn ([*:0]const u8) callconv(.c) ?*const anyopaque;
+
+const ReadPixelsFn = *const fn (c_int, c_int, c_int, c_int, c_uint, c_uint, ?*anyopaque) callconv(.winapi) void;
+
+const WglDXOpenDeviceNV = *const fn (*anyopaque) callconv(.winapi) ?HANDLE;
+const WglDXCloseDeviceNV = *const fn (HANDLE) callconv(.winapi) BOOL;
+const WglDXRegisterObjectNV = *const fn (HANDLE, *anyopaque, u32, c_uint, c_uint) callconv(.winapi) ?HANDLE;
+const WglDXUnregisterObjectNV = *const fn (HANDLE, HANDLE) callconv(.winapi) BOOL;
+const WglDXLockObjectsNV = *const fn (HANDLE, c_int, [*]HANDLE) callconv(.winapi) BOOL;
+const WglDXUnlockObjectsNV = *const fn (HANDLE, c_int, [*]HANDLE) callconv(.winapi) BOOL;
+
+const GlGenTexturesFn = *const fn (c_int, [*]u32) callconv(.winapi) void;
+const GlDeleteTexturesFn = *const fn (c_int, [*]const u32) callconv(.winapi) void;
+const GlGenFramebuffersFn = *const fn (c_int, [*]u32) callconv(.winapi) void;
+const GlDeleteFramebuffersFn = *const fn (c_int, [*]const u32) callconv(.winapi) void;
+const GlBindFramebufferFn = *const fn (c_uint, u32) callconv(.winapi) void;
+const GlFramebufferTexture2DFn = *const fn (c_uint, c_uint, c_uint, u32, c_int) callconv(.winapi) void;
+const GlCheckFramebufferStatusFn = *const fn (c_uint) callconv(.winapi) c_uint;
+const GlBlitFramebufferFn = *const fn (c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_uint, c_uint) callconv(.winapi) void;
+const GlGetIntegervFn = *const fn (c_uint, [*]c_int) callconv(.winapi) void;
+
+const WGL_ACCESS_WRITE_DISCARD_NV: c_uint = 0x0002;
+const GL_TEXTURE_2D: c_uint = 0x0DE1;
+const GL_READ_FRAMEBUFFER: c_uint = 0x8CA8;
+const GL_DRAW_FRAMEBUFFER: c_uint = 0x8CA9;
+const GL_DRAW_FRAMEBUFFER_BINDING: c_uint = 0x8CA6;
+const GL_READ_FRAMEBUFFER_BINDING: c_uint = 0x8CAA;
+const GL_COLOR_ATTACHMENT0: c_uint = 0x8CE0;
+const GL_FRAMEBUFFER_COMPLETE: c_uint = 0x8CD5;
+const GL_COLOR_BUFFER_BIT: c_uint = 0x00004000;
+const GL_NEAREST: c_uint = 0x2600;
+
+const InteropProcs = struct {
+    dxOpenDevice: WglDXOpenDeviceNV,
+    dxCloseDevice: WglDXCloseDeviceNV,
+    dxRegisterObject: WglDXRegisterObjectNV,
+    dxUnregisterObject: WglDXUnregisterObjectNV,
+    dxLockObjects: WglDXLockObjectsNV,
+    dxUnlockObjects: WglDXUnlockObjectsNV,
+    genTextures: GlGenTexturesFn,
+    deleteTextures: GlDeleteTexturesFn,
+    genFramebuffers: GlGenFramebuffersFn,
+    deleteFramebuffers: GlDeleteFramebuffersFn,
+    bindFramebuffer: GlBindFramebufferFn,
+    framebufferTexture2D: GlFramebufferTexture2DFn,
+    checkFramebufferStatus: GlCheckFramebufferStatusFn,
+    blitFramebuffer: GlBlitFramebufferFn,
+    getIntegerv: GlGetIntegervFn,
+
+    fn load(getProc: GetProcAddressFn) ?InteropProcs {
+        return .{
+            .dxOpenDevice = @ptrCast(getProc("wglDXOpenDeviceNV") orelse return null),
+            .dxCloseDevice = @ptrCast(getProc("wglDXCloseDeviceNV") orelse return null),
+            .dxRegisterObject = @ptrCast(getProc("wglDXRegisterObjectNV") orelse return null),
+            .dxUnregisterObject = @ptrCast(getProc("wglDXUnregisterObjectNV") orelse return null),
+            .dxLockObjects = @ptrCast(getProc("wglDXLockObjectsNV") orelse return null),
+            .dxUnlockObjects = @ptrCast(getProc("wglDXUnlockObjectsNV") orelse return null),
+            .genTextures = @ptrCast(getProc("glGenTextures") orelse return null),
+            .deleteTextures = @ptrCast(getProc("glDeleteTextures") orelse return null),
+            .genFramebuffers = @ptrCast(getProc("glGenFramebuffers") orelse return null),
+            .deleteFramebuffers = @ptrCast(getProc("glDeleteFramebuffers") orelse return null),
+            .bindFramebuffer = @ptrCast(getProc("glBindFramebuffer") orelse return null),
+            .framebufferTexture2D = @ptrCast(getProc("glFramebufferTexture2D") orelse return null),
+            .checkFramebufferStatus = @ptrCast(getProc("glCheckFramebufferStatus") orelse return null),
+            .blitFramebuffer = @ptrCast(getProc("glBlitFramebuffer") orelse return null),
+            .getIntegerv = @ptrCast(getProc("glGetIntegerv") orelse return null),
+        };
+    }
+};
+
+var cached_create_device: std.atomic.Value(?D3D11CreateDeviceFn) = .init(null);
+
+fn getD3D11CreateDevice() ?D3D11CreateDeviceFn {
+    if (cached_create_device.load(.acquire)) |f| return f;
+    const d3d_mod = windows.exp.kernel32.LoadLibraryExW(
+        std.unicode.utf8ToUtf16LeStringLiteral("d3d11.dll"),
+        null,
+        windows.LOAD_LIBRARY_SEARCH_SYSTEM32,
+    ) orelse return null;
+    const create_fn_ptr = windows.exp.kernel32.GetProcAddress(d3d_mod, "D3D11CreateDevice") orelse
+        return null;
+    const f: D3D11CreateDeviceFn = @ptrCast(create_fn_ptr);
+    cached_create_device.store(f, .release);
+    return f;
+}
 
 pub const DriverMode = enum {
     disabled,
@@ -343,16 +457,18 @@ pub const Presenter = struct {
     height: u32,
     is_warp: bool,
     staging: []u8 = &.{},
+    scratch_row: []u8 = &.{},
+    read_pixels: ?ReadPixelsFn = null,
+    interop_disabled: bool = false,
+    interop_procs: ?InteropProcs = null,
+    dx_device: ?HANDLE = null,
+    interop_tex_d3d: ?*IUnknown = null,
+    interop_tex_gl: u32 = 0,
+    interop_obj: ?HANDLE = null,
+    interop_fbo: u32 = 0,
 
     pub fn init(hwnd: HWND, force_warp: bool) !Presenter {
-        const d3d_mod = windows.exp.kernel32.LoadLibraryExW(
-            std.unicode.utf8ToUtf16LeStringLiteral("d3d11.dll"),
-            null,
-            windows.LOAD_LIBRARY_SEARCH_SYSTEM32,
-        ) orelse return error.D3D11Unavailable;
-        const create_fn_ptr = windows.exp.kernel32.GetProcAddress(d3d_mod, "D3D11CreateDevice") orelse
-            return error.D3D11Unavailable;
-        const createDevice: D3D11CreateDeviceFn = @ptrCast(create_fn_ptr);
+        const createDevice = getD3D11CreateDevice() orelse return error.D3D11Unavailable;
 
         const levels = [_]u32{
             D3D_FEATURE_LEVEL_11_1,
@@ -454,11 +570,196 @@ pub const Presenter = struct {
     }
 
     pub fn deinit(self: *Presenter) void {
+        self.deinitInterop(false);
         if (self.staging.len > 0) std.heap.page_allocator.free(self.staging);
+        if (self.scratch_row.len > 0) std.heap.page_allocator.free(self.scratch_row);
         self.swap_chain.release();
         self.context.release();
         self.device.release();
         self.* = undefined;
+    }
+
+    fn releaseInteropTarget(self: *Presenter, gl_current: bool) void {
+        if (self.interop_obj) |obj| {
+            if (self.dx_device) |dev| {
+                if (self.interop_procs) |procs| _ = procs.dxUnregisterObject(dev, obj);
+            }
+            self.interop_obj = null;
+        }
+        if (gl_current) {
+            if (self.interop_procs) |procs| {
+                if (self.interop_fbo != 0) procs.deleteFramebuffers(1, &.{self.interop_fbo});
+                if (self.interop_tex_gl != 0) procs.deleteTextures(1, &.{self.interop_tex_gl});
+            }
+        }
+        self.interop_fbo = 0;
+        self.interop_tex_gl = 0;
+        if (self.interop_tex_d3d) |tex| {
+            tex.release();
+            self.interop_tex_d3d = null;
+        }
+    }
+
+    fn deinitInterop(self: *Presenter, gl_current: bool) void {
+        self.releaseInteropTarget(gl_current);
+        if (self.dx_device) |dev| {
+            if (self.interop_procs) |procs| _ = procs.dxCloseDevice(dev);
+            self.dx_device = null;
+        }
+    }
+
+    fn tryPresentInterop(
+        self: *Presenter,
+        width: u32,
+        height: u32,
+        vsync: bool,
+        getProc: GetProcAddressFn,
+    ) !bool {
+        if (self.is_warp or self.interop_disabled) return false;
+
+        const procs = self.interop_procs orelse blk: {
+            const loaded = InteropProcs.load(getProc) orelse {
+                self.interop_disabled = true;
+                return false;
+            };
+            self.interop_procs = loaded;
+            break :blk loaded;
+        };
+
+        const dx_dev = self.dx_device orelse blk: {
+            const dev = procs.dxOpenDevice(self.device) orelse {
+                self.interop_disabled = true;
+                return false;
+            };
+            self.dx_device = dev;
+            break :blk dev;
+        };
+
+        var prev_read: c_int = 0;
+        var prev_draw: c_int = 0;
+        procs.getIntegerv(GL_READ_FRAMEBUFFER_BINDING, @ptrCast(&prev_read));
+        procs.getIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, @ptrCast(&prev_draw));
+
+        if (self.interop_obj == null) {
+            const tex_desc: D3D11_TEXTURE2D_DESC = .{
+                .Width = width,
+                .Height = height,
+            };
+            var tex_opt: ?*IUnknown = null;
+            if (self.device.vtable.CreateTexture2D(self.device, &tex_desc, null, &tex_opt) < 0) {
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            }
+            const tex = tex_opt orelse {
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            };
+
+            var tex_gl: u32 = 0;
+            procs.genTextures(1, @ptrCast(&tex_gl));
+            if (tex_gl == 0) {
+                tex.release();
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            }
+
+            const obj = procs.dxRegisterObject(
+                dx_dev,
+                tex,
+                tex_gl,
+                GL_TEXTURE_2D,
+                WGL_ACCESS_WRITE_DISCARD_NV,
+            ) orelse {
+                procs.deleteTextures(1, &.{tex_gl});
+                tex.release();
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            };
+
+            var fbo: u32 = 0;
+            procs.genFramebuffers(1, @ptrCast(&fbo));
+            if (fbo == 0) {
+                _ = procs.dxUnregisterObject(dx_dev, obj);
+                procs.deleteTextures(1, &.{tex_gl});
+                tex.release();
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            }
+
+            self.interop_tex_d3d = tex;
+            self.interop_tex_gl = tex_gl;
+            self.interop_obj = obj;
+            self.interop_fbo = fbo;
+
+            var lock_handles = [_]HANDLE{obj};
+            if (!procs.dxLockObjects(dx_dev, 1, &lock_handles).toBool()) {
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            }
+            procs.bindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+            procs.framebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex_gl, 0);
+            const complete = procs.checkFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            procs.bindFramebuffer(GL_DRAW_FRAMEBUFFER, @intCast(@max(0, prev_draw)));
+            _ = procs.dxUnlockObjects(dx_dev, 1, &lock_handles);
+            if (!complete) {
+                self.deinitInterop(true);
+                self.interop_disabled = true;
+                return false;
+            }
+        }
+
+        const obj = self.interop_obj.?;
+        var handles = [_]HANDLE{obj};
+        if (!procs.dxLockObjects(dx_dev, 1, &handles).toBool()) {
+            self.deinitInterop(true);
+            self.interop_disabled = true;
+            return false;
+        }
+
+        procs.bindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        procs.bindFramebuffer(GL_DRAW_FRAMEBUFFER, self.interop_fbo);
+        procs.blitFramebuffer(
+            0,
+            @intCast(height),
+            @intCast(width),
+            0,
+            0,
+            0,
+            @intCast(width),
+            @intCast(height),
+            GL_COLOR_BUFFER_BIT,
+            GL_NEAREST,
+        );
+        procs.bindFramebuffer(GL_READ_FRAMEBUFFER, @intCast(@max(0, prev_read)));
+        procs.bindFramebuffer(GL_DRAW_FRAMEBUFFER, @intCast(@max(0, prev_draw)));
+
+        if (!procs.dxUnlockObjects(dx_dev, 1, &handles).toBool()) {
+            self.deinitInterop(true);
+            self.interop_disabled = true;
+            return false;
+        }
+
+        var back_buffer_raw: ?*anyopaque = null;
+        if (self.swap_chain.vtable.GetBuffer(
+            self.swap_chain,
+            0,
+            &IID_ID3D11Texture2D,
+            &back_buffer_raw,
+        ) < 0) return error.DxgiBackBufferFailed;
+        const back_buffer: *IUnknown = @ptrCast(@alignCast(back_buffer_raw.?));
+        defer back_buffer.release();
+
+        self.context.vtable.CopyResource(self.context, back_buffer, self.interop_tex_d3d.?);
+        if (self.swap_chain.vtable.Present(self.swap_chain, if (vsync) 1 else 0, 0) < 0) {
+            return error.DxgiPresentFailed;
+        }
+        return true;
     }
 
     pub fn presentFromGL(
@@ -466,10 +767,11 @@ pub const Presenter = struct {
         width: u32,
         height: u32,
         vsync: bool,
-        glReadPixels: *const fn (c_int, c_int, c_int, c_int, c_uint, c_uint, ?*anyopaque) callconv(.winapi) void,
+        getProc: GetProcAddressFn,
     ) !void {
         if (width == 0 or height == 0) return;
         if (width != self.width or height != self.height) {
+            self.releaseInteropTarget(true);
             if (self.swap_chain.vtable.ResizeBuffers(
                 self.swap_chain,
                 2,
@@ -482,11 +784,24 @@ pub const Presenter = struct {
             self.height = height;
         }
 
+        if (try self.tryPresentInterop(width, height, vsync, getProc)) return;
+
+        const glReadPixels = self.read_pixels orelse blk: {
+            const proc = getProc("glReadPixels") orelse return error.GlProcMissing;
+            const fn_ptr: ReadPixelsFn = @ptrCast(proc);
+            self.read_pixels = fn_ptr;
+            break :blk fn_ptr;
+        };
+
         const row_pitch = width * 4;
         const needed = @as(usize, row_pitch) * height;
         if (self.staging.len < needed) {
             if (self.staging.len > 0) std.heap.page_allocator.free(self.staging);
             self.staging = try std.heap.page_allocator.alloc(u8, needed);
+        }
+        if (self.scratch_row.len < row_pitch) {
+            if (self.scratch_row.len > 0) std.heap.page_allocator.free(self.scratch_row);
+            self.scratch_row = try std.heap.page_allocator.alloc(u8, row_pitch);
         }
 
         const GL_BGRA: c_uint = 0x80E1;
@@ -496,10 +811,13 @@ pub const Presenter = struct {
         // Flip vertically in-place so OpenGL bottom-up matches DXGI top-down.
         var y: u32 = 0;
         const half = height / 2;
+        const scratch = self.scratch_row[0..row_pitch];
         while (y < half) : (y += 1) {
-            const top_row = std.mem.bytesAsSlice([4]u8, self.staging[y * row_pitch ..][0..row_pitch]);
-            const bot_row = std.mem.bytesAsSlice([4]u8, self.staging[(height - 1 - y) * row_pitch ..][0..row_pitch]);
-            for (top_row, bot_row) |*a, *b| std.mem.swap([4]u8, a, b);
+            const top_row = self.staging[@as(usize, y) * row_pitch ..][0..row_pitch];
+            const bot_row = self.staging[@as(usize, height - 1 - y) * row_pitch ..][0..row_pitch];
+            @memcpy(scratch, top_row);
+            @memcpy(top_row, bot_row);
+            @memcpy(bot_row, scratch);
         }
 
         var back_buffer_raw: ?*anyopaque = null;

@@ -93,6 +93,28 @@ pub const FILETIME = extern struct {
     dwLowDateTime: DWORD,
     dwHighDateTime: DWORD,
 };
+pub const GET_FILEEX_INFO_LEVELS = enum(c_int) {
+    GetFileExInfoStandard = 0,
+};
+pub const WIN32_FILE_ATTRIBUTE_DATA = extern struct {
+    dwFileAttributes: DWORD,
+    ftCreationTime: FILETIME,
+    ftLastAccessTime: FILETIME,
+    ftLastWriteTime: FILETIME,
+    nFileSizeHigh: DWORD,
+    nFileSizeLow: DWORD,
+};
+pub const THREAD_INFORMATION_CLASS = enum(c_int) {
+    ThreadMemoryPriority = 0,
+    ThreadAbsoluteCpuPriority = 1,
+    ThreadDynamicCodePolicy = 2,
+    ThreadPowerThrottling = 4,
+};
+pub const THREAD_POWER_THROTTLING_STATE = extern struct {
+    Version: ULONG,
+    ControlMask: ULONG,
+    StateMask: ULONG,
+};
 pub const IO_COUNTERS = extern struct {
     ReadOperationCount: u64,
     WriteOperationCount: u64,
@@ -205,7 +227,15 @@ pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(@as(usize, @bitCast(@as(isize, @
 pub const HKEY_LOCAL_MACHINE: HKEY = @ptrFromInt(@as(usize, @bitCast(@as(isize, @as(i32, @bitCast(@as(u32, 0x80000002)))))));
 pub const KEY_READ: DWORD = 0x20019;
 pub const REG_SZ: DWORD = 1;
+pub const ERROR_FILE_NOT_FOUND: i32 = 2;
 pub const ERROR_NO_MORE_ITEMS: i32 = 259;
+pub const MOVEFILE_REPLACE_EXISTING: DWORD = 0x1;
+pub const PF_AVX2_INSTRUCTIONS_AVAILABLE: DWORD = 40;
+pub const THREAD_POWER_THROTTLING_CURRENT_VERSION: ULONG = 1;
+pub const THREAD_POWER_THROTTLING_EXECUTION_SPEED: ULONG = 0x1;
+pub const THREAD_PRIORITY_BELOW_NORMAL: c_int = -1;
+pub const THREAD_PRIORITY_NORMAL: c_int = 0;
+pub const THREAD_PRIORITY_ABOVE_NORMAL: c_int = 1;
 pub const S_OK = 0;
 pub const STD_ERROR_HANDLE: DWORD = 0xFFFFFFF4;
 pub const STD_INPUT_HANDLE: DWORD = 0xFFFFFFF6;
@@ -480,6 +510,30 @@ pub const exp = struct {
         pub extern "kernel32" fn GetFileAttributesW(
             lpFileName: LPCWSTR,
         ) callconv(.winapi) DWORD;
+        pub extern "kernel32" fn GetFileAttributesExW(
+            lpFileName: LPCWSTR,
+            fInfoLevelId: GET_FILEEX_INFO_LEVELS,
+            lpFileInformation: *WIN32_FILE_ATTRIBUTE_DATA,
+        ) callconv(.winapi) BOOL;
+        pub extern "kernel32" fn MoveFileExW(
+            lpExistingFileName: LPCWSTR,
+            lpNewFileName: ?LPCWSTR,
+            dwFlags: DWORD,
+        ) callconv(.winapi) BOOL;
+        pub extern "kernel32" fn GetCurrentThread() callconv(.winapi) HANDLE;
+        pub extern "kernel32" fn SetThreadPriority(
+            hThread: HANDLE,
+            nPriority: c_int,
+        ) callconv(.winapi) BOOL;
+        pub extern "kernel32" fn SetThreadInformation(
+            hThread: HANDLE,
+            ThreadInformationClass: THREAD_INFORMATION_CLASS,
+            ThreadInformation: *const anyopaque,
+            ThreadInformationSize: DWORD,
+        ) callconv(.winapi) BOOL;
+        pub extern "kernel32" fn IsProcessorFeaturePresent(
+            ProcessorFeature: DWORD,
+        ) callconv(.winapi) BOOL;
         pub extern "kernel32" fn GetSystemTime(
             lpSystemTime: *SYSTEMTIME,
         ) callconv(.winapi) void;
@@ -532,6 +586,20 @@ pub const exp = struct {
             lpType: ?*DWORD,
             lpData: ?[*]u8,
             lpcbData: ?*DWORD,
+        ) callconv(.winapi) i32;
+        pub extern "advapi32" fn RegQueryInfoKeyW(
+            hKey: HKEY,
+            lpClass: ?LPWSTR,
+            lpcchClass: ?*DWORD,
+            lpReserved: ?*DWORD,
+            lpcSubKeys: ?*DWORD,
+            lpcbMaxSubKeyLen: ?*DWORD,
+            lpcbMaxClassLen: ?*DWORD,
+            lpcValues: ?*DWORD,
+            lpcbMaxValueNameLen: ?*DWORD,
+            lpcbMaxValueLen: ?*DWORD,
+            lpcbSecurityDescriptor: ?*DWORD,
+            lpftLastWriteTime: ?*FILETIME,
         ) callconv(.winapi) i32;
         pub extern "advapi32" fn RegCloseKey(hKey: HKEY) callconv(.winapi) i32;
     };
@@ -675,4 +743,43 @@ pub fn attachParentConsole() bool {
     }
 
     return true;
+}
+
+pub const ThreadQos = enum {
+    interactive,
+    initiated,
+    utility,
+};
+
+pub fn setThreadQos(qos: ThreadQos) void {
+    const k32 = exp.kernel32;
+    const thread = k32.GetCurrentThread();
+    const state: THREAD_POWER_THROTTLING_STATE = switch (qos) {
+        .interactive, .initiated => .{
+            .Version = THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            .ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            .StateMask = 0,
+        },
+        .utility => .{
+            .Version = THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            .ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            .StateMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        },
+    };
+    _ = k32.SetThreadInformation(
+        thread,
+        .ThreadPowerThrottling,
+        &state,
+        @sizeOf(THREAD_POWER_THROTTLING_STATE),
+    );
+    const prio: c_int = switch (qos) {
+        .interactive => THREAD_PRIORITY_ABOVE_NORMAL,
+        .initiated => THREAD_PRIORITY_NORMAL,
+        .utility => THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    _ = k32.SetThreadPriority(thread, prio);
+}
+
+pub fn hostSupportsAvx2() bool {
+    return exp.kernel32.IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != FALSE;
 }

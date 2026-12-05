@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const global = @import("global.zig");
 const windows = @import("os/main.zig").windows;
 const posix = std.posix;
 const assert = @import("quirks.zig").inlineAssert;
@@ -356,10 +357,22 @@ const WindowsPty = struct {
             .bundled = false,
         };
 
+        var conpty_mutex: std.Io.Mutex = .init;
+        var cached_conpty: ?Conpty = null;
+
         // The inbox conhost repaints the viewport after every resize and
         // overwrites our reflow; the conpty.dll + OpenConsole.exe shipped
         // next to the exe does not.
         fn load() Conpty {
+            conpty_mutex.lockUncancelable(global.io());
+            defer conpty_mutex.unlock(global.io());
+            if (cached_conpty) |c| return c;
+            const loaded = loadUncached();
+            cached_conpty = loaded;
+            return loaded;
+        }
+
+        fn loadUncached() Conpty {
             var buf: [windows.MAX_PATH + 16]u16 = undefined;
             const n = windows.exp.kernel32.GetModuleFileNameW(null, &buf, windows.MAX_PATH);
             if (n == 0 or n >= windows.MAX_PATH) return system;
@@ -424,8 +437,8 @@ const WindowsPty = struct {
                 windows.FILE_FLAG_OVERLAPPED,
             windows.PIPE_TYPE_BYTE,
             1,
-            4096,
-            4096,
+            64 * 1024,
+            64 * 1024,
             0,
             &security_attributes,
         );
@@ -465,7 +478,7 @@ const WindowsPty = struct {
         // }
 
         var out_pipe_pty: windows.HANDLE = undefined;
-        if (windows.exp.kernel32.CreatePipe(&pty.out_pipe, &out_pipe_pty, null, 0) == windows.FALSE) {
+        if (windows.exp.kernel32.CreatePipe(&pty.out_pipe, &out_pipe_pty, null, 128 * 1024) == windows.FALSE) {
             return windows.unexpectedError(windows.GetLastError());
         }
         defer _ = windows.exp.kernel32.CloseHandle(out_pipe_pty);

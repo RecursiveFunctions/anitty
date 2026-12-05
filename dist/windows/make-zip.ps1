@@ -9,6 +9,8 @@ param(
 
     [string]$Arch = "x86_64",
 
+    [string]$Variant = "",
+
     [switch]$NoConpty,
 
     [string]$ConptyVersion = "1.25.260710002-preview",
@@ -67,8 +69,9 @@ if (-not $Version) {
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
-$name = "anitty-$Version-windows-$Arch"
-$staging = Join-Path $OutDir "staging"
+$variantSuffix = if ([string]::IsNullOrWhiteSpace($Variant)) { "" } else { "-$Variant" }
+$name = "anitty-$Version-windows-$Arch$variantSuffix"
+$staging = Join-Path $OutDir "staging$variantSuffix"
 $root = Join-Path $staging "anitty"
 
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }

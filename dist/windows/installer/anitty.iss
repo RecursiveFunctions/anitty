@@ -10,6 +10,9 @@
 #ifndef Arch
   #define Arch "x86_64"
 #endif
+#ifndef Variant
+  #define Variant ""
+#endif
 
 #define AppName "Anitty"
 #define AppExe "anitty.exe"
@@ -38,7 +41,11 @@ SetupIconFile={#SourcePath}\..\anitty.ico
 UninstallDisplayIcon={app}\bin\{#AppExe}
 UninstallDisplayName={#AppName}
 OutputDir={#OutputDir}
+#if Variant != ""
+OutputBaseFilename=anitty-{#AppVersion}-windows-{#Arch}-{#Variant}-setup
+#else
 OutputBaseFilename=anitty-{#AppVersion}-windows-{#Arch}-setup
+#endif
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

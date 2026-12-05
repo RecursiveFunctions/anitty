@@ -1,17 +1,23 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$FilePath,
+    [string[]]$FilePath,
 
     [string]$TimestampServer = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path -LiteralPath $FilePath)) {
-    throw "File to sign does not exist: $FilePath"
+$resolvedPaths = @()
+foreach ($path in $FilePath) {
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "File to sign does not exist: $path"
+    }
+    $resolvedPaths += (Resolve-Path -LiteralPath $path).Path
 }
-$FilePath = (Resolve-Path -LiteralPath $FilePath).Path
+if ($resolvedPaths.Count -eq 0) {
+    throw "No files provided to sign."
+}
 
 $hasSignPath = (
     -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN) -and
@@ -27,7 +33,7 @@ $hasAzureSigning = (
 $hasPfxSigning = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)
 
 if (-not $hasSignPath -and -not $hasAzureSigning -and -not $hasPfxSigning) {
-    Write-Host "Skipping Authenticode signing for '$FilePath' (SignPath, Azure Trusted Signing, and WINDOWS_PFX_BASE64 are not configured)."
+    Write-Host "Skipping Authenticode signing for $($resolvedPaths -join ', ') (SignPath, Azure Trusted Signing, and WINDOWS_PFX_BASE64 are not configured)."
     if ($env:GITHUB_ENV -and -not $env:CODESIGNED) {
         [IO.File]::AppendAllText($env:GITHUB_ENV, "CODESIGNED=false`n")
     }
@@ -54,16 +60,25 @@ $signtool = Find-SignTool
 Write-Host "Using signtool: $signtool"
 
 if ($hasSignPath) {
-    Write-Host "Signing '$FilePath' with SignPath ($($env:SIGNPATH_PROJECT_SLUG)/$($env:SIGNPATH_SIGNING_POLICY_SLUG))..."
+    Write-Host "Signing $($resolvedPaths.Count) file(s) with SignPath ($($env:SIGNPATH_PROJECT_SLUG)/$($env:SIGNPATH_SIGNING_POLICY_SLUG))..."
     $workDir = Join-Path $env:TEMP ("anitty-signpath-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force $workDir | Out-Null
     try {
-        $fileName = Split-Path -Leaf $FilePath
+        $stageDir = Join-Path $workDir "stage"
+        New-Item -ItemType Directory -Force $stageDir | Out-Null
+        $stagedNames = @()
+        for ($idx = 0; $idx -lt $resolvedPaths.Count; $idx++) {
+            $leaf = Split-Path -Leaf $resolvedPaths[$idx]
+            $stagedName = if ($resolvedPaths.Count -eq 1) { $leaf } else { "$idx-$leaf" }
+            $stagedNames += $stagedName
+            Copy-Item -LiteralPath $resolvedPaths[$idx] -Destination (Join-Path $stageDir $stagedName) -Force
+        }
+
         $inputZip = Join-Path $workDir "unsigned.zip"
         $outputZip = Join-Path $workDir "signed.zip"
         $extractDir = Join-Path $workDir "extracted"
 
-        Compress-Archive -LiteralPath $FilePath -DestinationPath $inputZip -Force
+        Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $inputZip -Force
 
         $baseUrl = "https://app.signpath.io/API/v1/$($env:SIGNPATH_ORGANIZATION_ID)/SigningRequests"
         $authHeader = "Authorization: Bearer $($env:SIGNPATH_API_TOKEN)"
@@ -108,14 +123,16 @@ if ($hasSignPath) {
 
         Invoke-WebRequest -UseBasicParsing -Uri $signedUrl -Headers $headers -OutFile $outputZip
         Expand-Archive -LiteralPath $outputZip -DestinationPath $extractDir -Force
-        Copy-Item -LiteralPath (Join-Path $extractDir $fileName) -Destination $FilePath -Force
+        for ($idx = 0; $idx -lt $resolvedPaths.Count; $idx++) {
+            Copy-Item -LiteralPath (Join-Path $extractDir $stagedNames[$idx]) -Destination $resolvedPaths[$idx] -Force
+        }
     } finally {
         if (Test-Path -LiteralPath $workDir) {
             Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
 } elseif ($hasAzureSigning) {
-    Write-Host "Signing '$FilePath' with Azure Trusted Signing ($($env:AZURE_SIGNING_ACCOUNT)/$($env:AZURE_CERT_PROFILE))..."
+    Write-Host "Signing $($resolvedPaths.Count) file(s) with Azure Trusted Signing ($($env:AZURE_SIGNING_ACCOUNT)/$($env:AZURE_CERT_PROFILE))..."
 
     $workDir = if ($env:RUNNER_TEMP) {
         Join-Path $env:RUNNER_TEMP "trusted-signing"
@@ -161,12 +178,12 @@ if ($hasSignPath) {
     } | ConvertTo-Json -Compress
     Set-Content -LiteralPath $metadataPath -Value $metadata -Encoding utf8
 
-    & $signtool sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlibPath /dmdf $metadataPath $FilePath
+    & $signtool sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlibPath /dmdf $metadataPath @resolvedPaths
     if ($LASTEXITCODE -ne 0) {
         throw "Azure Trusted Signing failed with exit code $LASTEXITCODE"
     }
 } elseif ($hasPfxSigning) {
-    Write-Host "Signing '$FilePath' with PFX certificate..."
+    Write-Host "Signing $($resolvedPaths.Count) file(s) with PFX certificate..."
     $pfxPath = Join-Path $env:TEMP ("anitty-sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
     try {
         $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64)
@@ -182,7 +199,7 @@ if ($hasSignPath) {
         if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_PASSWORD)) {
             $signArgs += @("/p", $env:WINDOWS_PFX_PASSWORD)
         }
-        $signArgs += $FilePath
+        $signArgs += $resolvedPaths
 
         & $signtool @signArgs
         if ($LASTEXITCODE -ne 0) {
@@ -195,14 +212,16 @@ if ($hasSignPath) {
     }
 }
 
-Write-Host "Verifying Authenticode signature on '$FilePath'..."
-$authSig = Get-AuthenticodeSignature -LiteralPath $FilePath
-if ($null -eq $authSig.SignerCertificate -or $authSig.Status -eq "NotSigned" -or $authSig.Status -eq "HashMismatch") {
-    throw "Authenticode signature verification failed for '$FilePath': status=$($authSig.Status)"
+foreach ($path in $resolvedPaths) {
+    Write-Host "Verifying Authenticode signature on '$path'..."
+    $authSig = Get-AuthenticodeSignature -LiteralPath $path
+    if ($null -eq $authSig.SignerCertificate -or $authSig.Status -eq "NotSigned" -or $authSig.Status -eq "HashMismatch") {
+        throw "Authenticode signature verification failed for '$path': status=$($authSig.Status)"
+    }
+    Write-Host "Authenticode signature present: Subject='$($authSig.SignerCertificate.Subject)' Thumbprint='$($authSig.SignerCertificate.Thumbprint)' Status='$($authSig.Status)'"
 }
-Write-Host "Authenticode signature present: Subject='$($authSig.SignerCertificate.Subject)' Thumbprint='$($authSig.SignerCertificate.Thumbprint)' Status='$($authSig.Status)'"
 
 if ($env:GITHUB_ENV) {
     [IO.File]::AppendAllText($env:GITHUB_ENV, "CODESIGNED=true`n")
 }
-Write-Host "Successfully signed and verified '$FilePath'."
+Write-Host "Successfully signed and verified $($resolvedPaths.Count) file(s)."

@@ -270,9 +270,12 @@ installer, Inno Setup 6
 MSVC toolchain on Windows is described under "Windows" in `HACKING.md`.
 
 ```
-zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dversion-string=1.2.3 -p build\release
+zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=baseline -Dversion-string=1.2.3 -p build\release
+zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=x86_64_v3 -Dversion-string=1.2.3 -p build\release-avx2
 pwsh -File dist\windows\make-zip.ps1 -Prefix build\release -OutDir build\dist
+pwsh -File dist\windows\make-zip.ps1 -Prefix build\release-avx2 -OutDir build\dist -Variant avx2
 ISCC.exe /DAppVersion=1.2.3 /DSourceDir=build\dist\staging\anitty /DOutputDir=build\dist dist\windows\installer\anitty.iss
+ISCC.exe /DAppVersion=1.2.3 /DVariant=avx2 /DSourceDir=build\dist\staging-avx2\anitty /DOutputDir=build\dist dist\windows\installer\anitty.iss
 ```
 
 `-Doptimize=ReleaseFast` strips the executable by default. `make-zip.ps1`
@@ -314,7 +317,7 @@ build, copy the two files into `zig-out\bin`.
 
 ## Updating
 
-Open the Command Palette (`ctrl+shift+p`) and run **Check for Updates**. When a newer GitHub release is available, Anitty downloads `SHA256SUMS.txt` and the matching asset (`Anitty-Windows-Setup-x64.exe` for installer setups, `Anitty-Windows-x64.zip` for portable setups), verifies the SHA-256 checksum, and installs the update in place.
+Open the Command Palette (`ctrl+shift+p`) and run **Check for Updates**. When a newer GitHub release is available, Anitty downloads `SHA256SUMS.txt` and the matching asset (`Anitty-Windows-Setup-x64-avx2.exe` / `Anitty-Windows-Setup-x64.exe` for installer setups, `Anitty-Windows-x64-avx2.zip` / `Anitty-Windows-x64.zip` for portable setups, automatically selecting `-avx2` on AVX2-capable CPUs), verifies the SHA-256 checksum, and installs the update in place.
 
 ## Code signing policy
 

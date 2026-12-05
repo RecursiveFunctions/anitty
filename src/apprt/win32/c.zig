@@ -452,9 +452,20 @@ pub const WDA_EXCLUDEFROMCAPTURE: DWORD = 0x00000011;
 pub extern "user32" fn SetWindowDisplayAffinity(hwnd: HWND, affinity: DWORD) callconv(.winapi) BOOL;
 pub extern "user32" fn GetWindowDisplayAffinity(hwnd: HWND, affinity: *DWORD) callconv(.winapi) BOOL;
 pub extern "user32" fn SetLayeredWindowAttributes(hwnd: HWND, cr_key: COLORREF, alpha: u8, flags: DWORD) callconv(.winapi) BOOL;
+pub const DWM_BB_ENABLE: DWORD = 0x00000001;
+pub const DWM_BB_BLURREGION: DWORD = 0x00000002;
+pub const DWM_BLURBEHIND = extern struct {
+    dwFlags: DWORD = 0,
+    fEnable: BOOL = .FALSE,
+    hRgnBlur: ?*anyopaque = null,
+    fTransitionOnMaximized: BOOL = .FALSE,
+};
+
 pub extern "dwmapi" fn DwmSetWindowAttribute(hwnd: HWND, attr: DWORD, value: *const anyopaque, size: DWORD) callconv(.winapi) HRESULT;
 pub extern "dwmapi" fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const MARGINS) callconv(.winapi) HRESULT;
+pub extern "dwmapi" fn DwmEnableBlurBehindWindow(hwnd: HWND, blur_behind: *const DWM_BLURBEHIND) callconv(.winapi) HRESULT;
 pub extern "dwmapi" fn DwmFlush() callconv(.winapi) HRESULT;
+pub extern "gdi32" fn CreateRectRgn(x1: c_int, y1: c_int, x2: c_int, y2: c_int) callconv(.winapi) ?*anyopaque;
 pub extern "advapi32" fn RegGetValueW(
     key: HKEY,
     sub_key: ?LPCWSTR,

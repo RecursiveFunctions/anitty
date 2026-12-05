@@ -6,6 +6,7 @@ const configpkg = @import("../../config.zig");
 const global = @import("../../global.zig");
 const CoreSurface = @import("../../Surface.zig");
 const input = @import("../../input.zig");
+const renderer = @import("../../renderer.zig");
 const terminal = @import("../../terminal/main.zig");
 const App = @import("App.zig");
 const Window = @import("Window.zig");
@@ -111,8 +112,9 @@ pub fn createWithWorkingDirectory(
         _ = c.DestroyWindow(hwnd);
     }
 
-    try self.overlay.create(hwnd, app.instance);
-    try self.search_overlay.create(hwnd, app.instance);
+    self.overlay.create(hwnd, app.instance);
+    self.search_overlay.create(hwnd, app.instance);
+    if (window.effectiveOpacity() < 1.0) applyBackdrop(hwnd, true);
 
     self.updateSize();
     self.updateContentScale();
@@ -128,6 +130,7 @@ pub fn createWithWorkingDirectory(
 
     var config = try apprt.surface.newConfig(app.core_app, &app.config, context);
     defer config.deinit();
+    if (window.opaque_override) config.@"background-opacity" = 1.0;
     if (pwd_override) |pwd| {
         if (pwd.len > 0) {
             config.@"working-directory" = .{ .path = try config._arena.?.allocator().dupe(u8, pwd) };
@@ -226,11 +229,42 @@ pub fn attachToWindow(self: *Surface, target: *Window) void {
     self.window = target;
     if (self.hwnd) |hwnd| {
         _ = c.SetParent(hwnd, target_hwnd);
+        applyBackdrop(hwnd, target.effectiveOpacity() < 1.0);
     }
+    self.syncOpacity(target.effectiveOpacity());
     const dpi = c.GetDpiForWindow(target_hwnd);
     const scale = @as(f32, @floatFromInt(dpi)) / 96.0;
     if (self.content_scale.x != scale) self.dpiChanged(dpi);
     target.syncDisplayAffinity();
+    self.refresh();
+}
+
+pub fn applyBackdrop(hwnd: c.HWND, transparent: bool) void {
+    var bb: c.DWM_BLURBEHIND = .{
+        .dwFlags = c.DWM_BB_ENABLE,
+        .fEnable = if (transparent) .TRUE else .FALSE,
+    };
+    const rgn = if (transparent) c.CreateRectRgn(0, 0, -1, -1) else null;
+    defer if (rgn) |r| {
+        _ = c.DeleteObject(r);
+    };
+    if (rgn) |r| {
+        bb.dwFlags |= c.DWM_BB_BLURREGION;
+        bb.hRgnBlur = r;
+    }
+    _ = c.DwmEnableBlurBehindWindow(hwnd, &bb);
+}
+
+pub fn syncOpacity(self: *Surface, opacity: f64) void {
+    if (!self.initialized) return;
+    var cfg = self.app.config;
+    cfg.@"background-opacity" = opacity;
+    const alloc = self.app.core_app.alloc;
+    const msg = renderer.Message.initChangeConfig(alloc, &cfg) catch |err| {
+        log.warn("error allocating opacity config message err={}", .{err});
+        return;
+    };
+    _ = self.core_surface.renderer_thread.mailbox.push(global.io(), msg, .{ .forever = {} });
     self.refresh();
 }
 

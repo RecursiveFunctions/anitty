@@ -55,6 +55,7 @@ pub const Tab = struct {
     tree: SplitView.Tree,
     focused: *Surface,
     title_override: ?[:0]const u8 = null,
+    needs_hide: bool = true,
 };
 
 const FullscreenSaved = struct {
@@ -673,7 +674,9 @@ pub fn transferTab(self: *Window, index: usize, target: *Window, at: usize) bool
     }
     const prev = target.activeSurface();
     const pos = @min(at, target.tabs.items.len);
-    target.tabs.insertAssumeCapacity(pos, tab);
+    var moved = tab;
+    moved.needs_hide = true;
+    target.tabs.insertAssumeCapacity(pos, moved);
     target.activate(pos, prev);
 
     const remaining = self.tabs.items.len;
@@ -1152,15 +1155,27 @@ pub fn toggleBackgroundOpacity(self: *Window) bool {
     if (self.app.config.@"background-opacity" >= 1.0) return false;
     self.opaque_override = !self.opaque_override;
     self.applyBackdrop();
+    self.syncSurfaceOpacity();
+    if (self.hwnd) |hwnd| _ = c.InvalidateRect(hwnd, null, .FALSE);
     return true;
+}
+
+fn syncSurfaceOpacity(self: *Window) void {
+    const opacity = self.effectiveOpacity();
+    for (self.tabs.items) |*tab| {
+        var it = tab.tree.iterator();
+        while (it.next()) |entry| {
+            entry.view.syncOpacity(opacity);
+        }
+    }
 }
 
 pub fn applyBackdrop(self: *Window) void {
     const hwnd = self.hwnd orelse return;
     const opacity = self.effectiveOpacity();
-    const cur_ex: usize = @bitCast(c.GetWindowLongPtrW(hwnd, c.GWL_EXSTYLE));
+    const transparent = opacity < 1.0;
 
-    if (opacity < 1.0) {
+    if (transparent) {
         const margins: c.MARGINS = .{ .cxLeftWidth = -1, .cxRightWidth = -1, .cyTopHeight = -1, .cyBottomHeight = -1 };
         _ = c.DwmExtendFrameIntoClientArea(hwnd, &margins);
         const backdrop: c.DWORD = if (self.app.config.@"background-blur" != .false)
@@ -1168,21 +1183,17 @@ pub fn applyBackdrop(self: *Window) void {
         else
             c.DWMSBT_NONE;
         _ = c.DwmSetWindowAttribute(hwnd, c.DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, @sizeOf(c.DWORD));
-
-        if (cur_ex & c.WS_EX_LAYERED == 0) {
-            _ = c.SetWindowLongPtrW(hwnd, c.GWL_EXSTYLE, @bitCast(cur_ex | c.WS_EX_LAYERED));
-        }
-        const alpha: u8 = @intFromFloat(@round(opacity * 255.0));
-        _ = c.SetLayeredWindowAttributes(hwnd, 0, @max(25, alpha), c.LWA_ALPHA);
     } else {
         const margins: c.MARGINS = .{};
         _ = c.DwmExtendFrameIntoClientArea(hwnd, &margins);
-        const backdrop: c.DWORD = c.DWMSBT_AUTO;
+        const backdrop: c.DWORD = c.DWMSBT_NONE;
         _ = c.DwmSetWindowAttribute(hwnd, c.DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, @sizeOf(c.DWORD));
+    }
 
-        if (cur_ex & c.WS_EX_LAYERED != 0) {
-            _ = c.SetLayeredWindowAttributes(hwnd, 0, 255, c.LWA_ALPHA);
-            _ = c.SetWindowLongPtrW(hwnd, c.GWL_EXSTYLE, @bitCast(cur_ex & ~@as(usize, c.WS_EX_LAYERED)));
+    for (self.tabs.items) |*tab| {
+        var it = tab.tree.iterator();
+        while (it.next()) |entry| {
+            if (entry.view.hwnd) |child| Surface.applyBackdrop(child, transparent);
         }
     }
 }
@@ -1569,18 +1580,25 @@ fn layoutSplits(self: *Window, content: c.RECT) void {
     const alloc = self.app.core_app.alloc;
     const minimized = c.IsIconic(hwnd).toBool();
     const gap = SplitView.gap(c.GetDpiForWindow(hwnd));
+    const had_dividers = self.split_view.dividers.items.len > 0;
 
     var count: usize = 0;
-    for (self.tabs.items) |*tab| count += tab.tree.nodes.len;
+    for (self.tabs.items, 0..) |*tab, i| {
+        if (i == self.active or tab.needs_hide) count += tab.tree.nodes.len;
+    }
     var changed: std.ArrayList(*Surface) = .empty;
     defer changed.deinit(alloc);
 
     var pos: SplitView.Positioner = .begin(count);
     for (self.tabs.items, 0..) |*tab, i| {
-        if (i != self.active) self.placeTab(tab, false, content, gap, minimized, &pos, &changed);
+        if (i != self.active and tab.needs_hide) {
+            self.hideTab(tab, &pos, &changed);
+            tab.needs_hide = false;
+        }
     }
     if (self.active < self.tabs.items.len) {
         self.placeTab(&self.tabs.items[self.active], true, content, gap, minimized, &pos, &changed);
+        self.tabs.items[self.active].needs_hide = true;
     } else {
         self.split_view.clear();
     }
@@ -1591,7 +1609,32 @@ fn layoutSplits(self: *Window, content: c.RECT) void {
         const shown = if (surface.hwnd) |h| isShown(h) else false;
         surface.setVisible(shown and win_visible);
     }
-    _ = c.InvalidateRect(hwnd, &content, .FALSE);
+    if (had_dividers or self.split_view.dividers.items.len > 0 or self.tabs.items.len == 0) {
+        _ = c.InvalidateRect(hwnd, &content, .FALSE);
+    }
+}
+
+fn hideTab(
+    self: *Window,
+    tab: *Tab,
+    pos: *SplitView.Positioner,
+    changed: *std.ArrayList(*Surface),
+) void {
+    const alloc = self.app.core_app.alloc;
+    var it = tab.tree.iterator();
+    while (it.next()) |entry| {
+        const surface = entry.view;
+        surface.overlay.setUnfocusedSplit(false);
+        const child = surface.hwnd orelse continue;
+        if (isShown(child)) {
+            pos.move(
+                child,
+                .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+                c.SWP_NOZORDER | c.SWP_NOACTIVATE | c.SWP_NOMOVE | c.SWP_NOSIZE | c.SWP_HIDEWINDOW,
+            );
+            changed.append(alloc, surface) catch {};
+        }
+    }
 }
 
 fn placeTab(
@@ -1636,10 +1679,9 @@ fn syncPresent(self: *Window) void {
             break;
         }
     }
-    if (self.sizing) _ = c.DwmFlush();
 }
 
-const present_timeout_ms = 50;
+const present_timeout_ms = 8;
 
 fn isShown(hwnd: c.HWND) bool {
     const bits: usize = @bitCast(c.GetWindowLongPtrW(hwnd, c.GWL_STYLE));
@@ -1702,11 +1744,12 @@ fn paint(self: *Window, hdc: c.HDC, dirty: c.RECT) void {
     const hwnd = self.hwnd orelse return;
     const config = &self.app.config;
     const pal = self.palette();
+    const bg: c.COLORREF = if (self.effectiveOpacity() < 1.0) 0x00000000 else pal.active;
     const line = if (config.@"split-divider-color") |color|
         Chrome.colorRef(color)
     else
         pal.separator;
-    self.split_view.paint(hdc, dirty, c.GetDpiForWindow(hwnd), pal.active, line);
+    self.split_view.paint(hdc, dirty, c.GetDpiForWindow(hwnd), bg, line);
 }
 
 fn handleClose(self: *Window) void {
@@ -1745,7 +1788,7 @@ pub fn wndProc(
             self.setTabVisible(!minimized);
             if (!minimized) {
                 self.layout();
-                self.syncPresent();
+                if (c.IsWindowVisible(hwnd).toBool()) self.syncPresent();
             }
             return 0;
         },

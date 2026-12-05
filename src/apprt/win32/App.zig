@@ -26,6 +26,7 @@ const dialogs = @import("dialogs.zig");
 const ipcpkg = @import("ipc.zig");
 const UntrustedUrl = @import("UntrustedUrl.zig");
 const BellAudio = @import("BellAudio.zig");
+const font = @import("../../font/main.zig");
 const internal_os = @import("../../os/main.zig");
 const i18n = internal_os.i18n;
 
@@ -155,6 +156,7 @@ pub fn init(
     }
     self.postToSelf(WM_GHOSTTY_SYNC_JUMPLIST);
     if (!self.config._diagnostics.empty()) self.postToSelf(WM_GHOSTTY_CONFIG_ERRORS);
+    font.discovery.Windows.prewarm();
 }
 
 const ClassSpec = struct {
@@ -167,7 +169,7 @@ const ClassSpec = struct {
 
 const class_specs = [_]ClassSpec{
     .{ .name = message_class_name, .wndProc = messageWndProc, .use_cursor = false },
-    .{ .name = window_class_name, .wndProc = Window.wndProc, .style = c.CS_HREDRAW | c.CS_VREDRAW, .use_icon = true },
+    .{ .name = window_class_name, .wndProc = Window.wndProc, .use_icon = true },
     .{ .name = surface_class_name, .wndProc = Surface.wndProc, .style = c.CS_OWNDC },
     .{ .name = tab_bar_class_name, .wndProc = TabBar.wndProc, .style = c.CS_DBLCLKS },
     .{ .name = SearchOverlay.class_name, .wndProc = SearchOverlay.wndProc },

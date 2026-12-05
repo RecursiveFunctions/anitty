@@ -36,6 +36,8 @@ const scrollbar_hide_timer_id: c.UINT_PTR = 1;
 const scrollbar_hide_delay_ms: c.UINT = 1500;
 const resize_hide_timer_id: c.UINT_PTR = 2;
 
+parent_hwnd: ?c.HWND = null,
+instance: ?c.HINSTANCE = null,
 banner_hwnd: ?c.HWND = null,
 pill_hwnd: ?c.HWND = null,
 scrollbar_hwnd: ?c.HWND = null,
@@ -77,8 +79,31 @@ fn surface(self: *SurfaceOverlay) *Surface {
     return @alignCast(@fieldParentPtr("overlay", self));
 }
 
-pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !void {
-    self.banner_hwnd = c.CreateWindowExW(
+pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) void {
+    self.parent_hwnd = parent;
+    self.instance = instance;
+}
+
+fn ensureFont(self: *SurfaceOverlay) void {
+    if (self.font != null) return;
+    self.createFont();
+}
+
+fn createFont(self: *SurfaceOverlay) void {
+    const hwnd = self.parent_hwnd orelse return;
+    var ncm: c.NONCLIENTMETRICSW = .{};
+    const dpi = c.GetDpiForWindow(hwnd);
+    if (!c.SystemParametersInfoForDpi(c.SPI_GETNONCLIENTMETRICS, @sizeOf(c.NONCLIENTMETRICSW), &ncm, 0, dpi).toBool()) return;
+    const font = c.CreateFontIndirectW(&ncm.lfMessageFont) orelse return;
+    if (self.font) |old| _ = c.DeleteObject(old);
+    self.font = font;
+}
+
+fn ensureBannerHwnd(self: *SurfaceOverlay) ?c.HWND {
+    if (self.banner_hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+    self.ensureFont();
+    return c.CreateWindowExW(
         0,
         banner_class_name,
         null,
@@ -89,11 +114,16 @@ pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !vo
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
+    );
+}
 
-    self.pill_hwnd = c.CreateWindowExW(
+fn ensurePillHwnd(self: *SurfaceOverlay) ?c.HWND {
+    if (self.pill_hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+    self.ensureFont();
+    return c.CreateWindowExW(
         c.WS_EX_TRANSPARENT,
         pill_class_name,
         null,
@@ -104,11 +134,15 @@ pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !vo
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
+    );
+}
 
-    self.scrollbar_hwnd = c.CreateWindowExW(
+fn ensureScrollbarHwnd(self: *SurfaceOverlay) ?c.HWND {
+    if (self.scrollbar_hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+    return c.CreateWindowExW(
         0,
         scrollbar_class_name,
         null,
@@ -119,11 +153,15 @@ pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !vo
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
+    );
+}
 
-    self.dim_hwnd = c.CreateWindowExW(
+fn ensureDimHwnd(self: *SurfaceOverlay) ?c.HWND {
+    if (self.dim_hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+    return c.CreateWindowExW(
         c.WS_EX_LAYERED | c.WS_EX_TRANSPARENT,
         dim_class_name,
         null,
@@ -134,11 +172,16 @@ pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !vo
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
+    );
+}
 
-    self.resize_hwnd = c.CreateWindowExW(
+fn ensureResizeHwnd(self: *SurfaceOverlay) ?c.HWND {
+    if (self.resize_hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+    self.ensureFont();
+    return c.CreateWindowExW(
         c.WS_EX_TRANSPARENT,
         resize_class_name,
         null,
@@ -149,11 +192,9 @@ pub fn create(self: *SurfaceOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !vo
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
-
-    self.updateFont();
+    );
 }
 
 pub fn deinit(self: *SurfaceOverlay, alloc: Allocator) void {
@@ -172,13 +213,11 @@ pub fn invalidate(self: *SurfaceOverlay) void {
 }
 
 pub fn updateFont(self: *SurfaceOverlay) void {
-    const hwnd = self.banner_hwnd orelse return;
-    var ncm: c.NONCLIENTMETRICSW = .{};
-    const dpi = c.GetDpiForWindow(hwnd);
-    if (!c.SystemParametersInfoForDpi(c.SPI_GETNONCLIENTMETRICS, @sizeOf(c.NONCLIENTMETRICSW), &ncm, 0, dpi).toBool()) return;
-    const font = c.CreateFontIndirectW(&ncm.lfMessageFont) orelse return;
-    if (self.font) |old| _ = c.DeleteObject(old);
-    self.font = font;
+    if (self.font == null and
+        self.banner_hwnd == null and
+        self.pill_hwnd == null and
+        self.resize_hwnd == null) return;
+    self.createFont();
     self.layout();
 }
 
@@ -189,9 +228,9 @@ pub fn topBannerHeight(self: *const SurfaceOverlay, dpi: c.UINT) i32 {
 
 pub fn setChildExited(self: *SurfaceOverlay, data: apprt.surface.Message.ChildExited) bool {
     self.child_exited = data;
-    self.layout();
-    self.surface().search_overlay.layout();
-    if (self.banner_hwnd) |hwnd| {
+    if (self.ensureBannerHwnd()) |hwnd| {
+        self.layout();
+        self.surface().search_overlay.layout();
         _ = c.ShowWindow(hwnd, c.SW_SHOWNA);
         _ = c.InvalidateRect(hwnd, null, .FALSE);
     }
@@ -257,13 +296,14 @@ pub fn setScrollbar(self: *SurfaceOverlay, sb: terminal.Scrollbar) void {
         self.scrollbar.len != sb.len;
     self.scrollbar = sb;
     const s = self.surface();
-    const hwnd = self.scrollbar_hwnd orelse return;
-    if (s.app.config.scrollbar == .never or sb.total <= sb.len) {
+    if (s.app.config.scrollbar == .never or sb.total <= sb.len or sb.len == 0) {
+        const hwnd = self.scrollbar_hwnd orelse return;
         _ = c.KillTimer(hwnd, scrollbar_hide_timer_id);
         if (c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_HIDE);
         return;
     }
     if (changed) {
+        const hwnd = self.ensureScrollbarHwnd() orelse return;
         self.layoutScrollbar();
         _ = c.ShowWindow(hwnd, c.SW_SHOWNA);
         _ = c.InvalidateRect(hwnd, null, .FALSE);
@@ -285,11 +325,12 @@ pub fn refreshPill(self: *SurfaceOverlay) void {
         s.hover_url,
     );
     self.pill_len = text.len;
-    const hwnd = self.pill_hwnd orelse return;
     if (text.len == 0) {
+        const hwnd = self.pill_hwnd orelse return;
         if (c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_HIDE);
         return;
     }
+    const hwnd = self.ensurePillHwnd() orelse return;
     self.layoutPill();
     if (!c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_SHOWNA);
     _ = c.InvalidateRect(hwnd, null, .FALSE);
@@ -408,7 +449,7 @@ pub fn notifyGridResize(self: *SurfaceOverlay, cols: usize, rows: usize) void {
     const formatted = std.fmt.bufPrint(&self.resize_text, "{d} \u{00D7} {d}", .{ cols, rows }) catch return;
     self.resize_len = formatted.len;
 
-    const hwnd = self.resize_hwnd orelse return;
+    const hwnd = self.ensureResizeHwnd() orelse return;
     self.layoutResize();
     if (!c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_SHOWNA);
     _ = c.InvalidateRect(hwnd, null, .FALSE);
@@ -484,14 +525,15 @@ pub fn setUnfocusedSplit(self: *SurfaceOverlay, unfocused: bool) void {
 }
 
 pub fn layoutDim(self: *SurfaceOverlay) void {
-    const hwnd = self.dim_hwnd orelse return;
     const s = self.surface();
     const alpha = SplitView.unfocusedAlpha(s.app.config.@"unfocused-split-opacity");
     const should_show = self.unfocused_split and alpha > 0 and !s.search_overlay.active;
     if (!should_show) {
+        const hwnd = self.dim_hwnd orelse return;
         if (c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_HIDE);
         return;
     }
+    const hwnd = self.ensureDimHwnd() orelse return;
     _ = c.SetLayeredWindowAttributes(hwnd, 0, alpha, c.LWA_ALPHA);
     const w: i32 = @intCast(s.size.width);
     const h: i32 = @intCast(s.size.height);

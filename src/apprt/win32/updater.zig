@@ -22,6 +22,8 @@ const api_headers = L("Accept: application/vnd.github+json\r\n");
 
 pub const setup_asset_name = "Anitty-Windows-Setup-x64.exe";
 pub const zip_asset_name = "Anitty-Windows-x64.zip";
+pub const setup_avx2_asset_name = "Anitty-Windows-Setup-x64-avx2.exe";
+pub const zip_avx2_asset_name = "Anitty-Windows-x64-avx2.zip";
 pub const sha256_asset_name = "SHA256SUMS.txt";
 
 pub const InstallKind = enum {
@@ -221,6 +223,8 @@ const Result = struct {
     html_url: ?[:0]u8 = null,
     setup_url: ?[:0]u8 = null,
     zip_url: ?[:0]u8 = null,
+    setup_avx2_url: ?[:0]u8 = null,
+    zip_avx2_url: ?[:0]u8 = null,
     sha256_url: ?[:0]u8 = null,
 
     fn deinit(self: *Result, alloc: Allocator) void {
@@ -228,6 +232,8 @@ const Result = struct {
         if (self.html_url) |v| alloc.free(v);
         if (self.setup_url) |v| alloc.free(v);
         if (self.zip_url) |v| alloc.free(v);
+        if (self.setup_avx2_url) |v| alloc.free(v);
+        if (self.zip_avx2_url) |v| alloc.free(v);
         if (self.sha256_url) |v| alloc.free(v);
         alloc.destroy(self);
     }
@@ -260,6 +266,8 @@ fn workerThread(alloc: Allocator, msg_hwnd: c.HWND) void {
         result.html_url = info.html_url;
         result.setup_url = info.setup_url;
         result.zip_url = info.zip_url;
+        result.setup_avx2_url = info.setup_avx2_url;
+        result.zip_avx2_url = info.zip_avx2_url;
         result.sha256_url = info.sha256_url;
     } else |err| {
         log.warn("update check failed err={}", .{err});
@@ -280,6 +288,8 @@ pub const ReleaseInfo = struct {
     html_url: [:0]u8,
     setup_url: ?[:0]u8 = null,
     zip_url: ?[:0]u8 = null,
+    setup_avx2_url: ?[:0]u8 = null,
+    zip_avx2_url: ?[:0]u8 = null,
     sha256_url: ?[:0]u8 = null,
 
     pub fn deinit(self: *ReleaseInfo, alloc: Allocator) void {
@@ -287,9 +297,34 @@ pub const ReleaseInfo = struct {
         alloc.free(self.html_url);
         if (self.setup_url) |v| alloc.free(v);
         if (self.zip_url) |v| alloc.free(v);
+        if (self.setup_avx2_url) |v| alloc.free(v);
+        if (self.zip_avx2_url) |v| alloc.free(v);
         if (self.sha256_url) |v| alloc.free(v);
     }
 };
+
+pub const SelectedAsset = struct {
+    name: []const u8,
+    url: [:0]const u8,
+};
+
+pub fn selectAsset(info: anytype, install_kind: InstallKind, prefer_avx2: bool) ?SelectedAsset {
+    return switch (install_kind) {
+        .installer => if (prefer_avx2 and info.setup_avx2_url != null)
+            .{ .name = setup_avx2_asset_name, .url = info.setup_avx2_url.? }
+        else if (info.setup_url) |url|
+            .{ .name = setup_asset_name, .url = url }
+        else
+            null,
+        .portable => if (prefer_avx2 and info.zip_avx2_url != null)
+            .{ .name = zip_avx2_asset_name, .url = info.zip_avx2_url.? }
+        else if (info.zip_url) |url|
+            .{ .name = zip_asset_name, .url = url }
+        else
+            null,
+        .unknown => null,
+    };
+}
 
 pub fn parseReleaseJson(alloc: Allocator, json_bytes: []const u8) !ReleaseInfo {
     const AssetJson = struct {
@@ -323,6 +358,10 @@ pub fn parseReleaseJson(alloc: Allocator, json_bytes: []const u8) !ReleaseInfo {
     errdefer if (setup_url) |v| alloc.free(v);
     var zip_url: ?[:0]u8 = null;
     errdefer if (zip_url) |v| alloc.free(v);
+    var setup_avx2_url: ?[:0]u8 = null;
+    errdefer if (setup_avx2_url) |v| alloc.free(v);
+    var zip_avx2_url: ?[:0]u8 = null;
+    errdefer if (zip_avx2_url) |v| alloc.free(v);
     var sha256_url: ?[:0]u8 = null;
     errdefer if (sha256_url) |v| alloc.free(v);
 
@@ -332,6 +371,10 @@ pub fn parseReleaseJson(alloc: Allocator, json_bytes: []const u8) !ReleaseInfo {
             if (setup_url == null) setup_url = try alloc.dupeSentinel(u8, asset.browser_download_url, 0);
         } else if (std.ascii.eqlIgnoreCase(asset.name, zip_asset_name)) {
             if (zip_url == null) zip_url = try alloc.dupeSentinel(u8, asset.browser_download_url, 0);
+        } else if (std.ascii.eqlIgnoreCase(asset.name, setup_avx2_asset_name)) {
+            if (setup_avx2_url == null) setup_avx2_url = try alloc.dupeSentinel(u8, asset.browser_download_url, 0);
+        } else if (std.ascii.eqlIgnoreCase(asset.name, zip_avx2_asset_name)) {
+            if (zip_avx2_url == null) zip_avx2_url = try alloc.dupeSentinel(u8, asset.browser_download_url, 0);
         } else if (std.ascii.eqlIgnoreCase(asset.name, sha256_asset_name)) {
             if (sha256_url == null) sha256_url = try alloc.dupeSentinel(u8, asset.browser_download_url, 0);
         }
@@ -342,6 +385,8 @@ pub fn parseReleaseJson(alloc: Allocator, json_bytes: []const u8) !ReleaseInfo {
         .html_url = url,
         .setup_url = setup_url,
         .zip_url = zip_url,
+        .setup_avx2_url = setup_avx2_url,
+        .zip_avx2_url = zip_avx2_url,
         .sha256_url = sha256_url,
     };
 }
@@ -585,18 +630,9 @@ pub fn handleResult(app: *App, lparam: c.LPARAM) void {
     }
 
     const install_kind = detectInstallKind();
-    const maybe_asset_url: ?[:0]const u8 = switch (install_kind) {
-        .installer => result.setup_url,
-        .portable => result.zip_url,
-        .unknown => null,
-    };
-    const asset_name: []const u8 = switch (install_kind) {
-        .installer => setup_asset_name,
-        .portable => zip_asset_name,
-        .unknown => "",
-    };
+    const selected = selectAsset(result, install_kind, windows.hostSupportsAvx2());
 
-    if (maybe_asset_url != null and result.sha256_url != null) {
+    if (selected != null and result.sha256_url != null) {
         const mode_desc = switch (install_kind) {
             .installer => "installer",
             .portable => "portable package",
@@ -620,8 +656,8 @@ pub fn handleResult(app: *App, lparam: c.LPARAM) void {
                 app,
                 install_kind,
                 url,
-                asset_name,
-                maybe_asset_url.?,
+                selected.?.name,
+                selected.?.url,
                 result.sha256_url.?,
             )) {
                 internal_os.open(.html, url) catch {};
@@ -1267,4 +1303,75 @@ test "updater: parseReleaseJson and parseSha256Sums" {
     const escaped = try escapePowerShellSingleQuoted(alloc, "C:\\Users\\O'Connor\\Ghostty");
     defer alloc.free(escaped);
     try testing.expectEqualStrings("C:\\Users\\O''Connor\\Ghostty", escaped);
+}
+
+test "updater: AVX2 asset parsing and selection" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    const json_with_avx2 =
+        \\{
+        \\  "tag_name": "windows-v1.4.1-windows.3",
+        \\  "html_url": "https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.3",
+        \\  "assets": [
+        \\    {
+        \\      "name": "Anitty-Windows-Setup-x64.exe",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.3/Anitty-Windows-Setup-x64.exe"
+        \\    },
+        \\    {
+        \\      "name": "Anitty-Windows-x64.zip",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.3/Anitty-Windows-x64.zip"
+        \\    },
+        \\    {
+        \\      "name": "Anitty-Windows-Setup-x64-avx2.exe",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.3/Anitty-Windows-Setup-x64-avx2.exe"
+        \\    },
+        \\    {
+        \\      "name": "Anitty-Windows-x64-avx2.zip",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.3/Anitty-Windows-x64-avx2.zip"
+        \\    },
+        \\    {
+        \\      "name": "SHA256SUMS.txt",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.3/SHA256SUMS.txt"
+        \\    }
+        \\  ]
+        \\}
+    ;
+
+    var info = try parseReleaseJson(alloc, json_with_avx2);
+    defer info.deinit(alloc);
+
+    const inst_avx2 = selectAsset(&info, .installer, true).?;
+    try testing.expectEqualStrings(setup_avx2_asset_name, inst_avx2.name);
+    const inst_base = selectAsset(&info, .installer, false).?;
+    try testing.expectEqualStrings(setup_asset_name, inst_base.name);
+
+    const zip_avx2 = selectAsset(&info, .portable, true).?;
+    try testing.expectEqualStrings(zip_avx2_asset_name, zip_avx2.name);
+    const zip_base = selectAsset(&info, .portable, false).?;
+    try testing.expectEqualStrings(zip_asset_name, zip_base.name);
+
+    try testing.expect(selectAsset(&info, .unknown, true) == null);
+
+    // Falls back to baseline when AVX2 asset is missing from release.
+    const json_baseline_only =
+        \\{
+        \\  "tag_name": "windows-v1.4.1-windows.2",
+        \\  "html_url": "https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.2",
+        \\  "assets": [
+        \\    {
+        \\      "name": "Anitty-Windows-Setup-x64.exe",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.2/Anitty-Windows-Setup-x64.exe"
+        \\    },
+        \\    {
+        \\      "name": "Anitty-Windows-x64.zip",
+        \\      "browser_download_url": "https://github.com/RecursiveFunctions/anitty/releases/download/windows-v1.4.1-windows.2/Anitty-Windows-x64.zip"
+        \\    }
+        \\  ]
+        \\}
+    ;
+    var base_only = try parseReleaseJson(alloc, json_baseline_only);
+    defer base_only.deinit(alloc);
+    try testing.expectEqualStrings(setup_asset_name, selectAsset(&base_only, .installer, true).?.name);
+    try testing.expectEqualStrings(zip_asset_name, selectAsset(&base_only, .portable, true).?.name);
 }

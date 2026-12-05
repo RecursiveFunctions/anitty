@@ -42,6 +42,8 @@ const Hit = enum {
     close,
 };
 
+parent_hwnd: ?c.HWND = null,
+instance: ?c.HINSTANCE = null,
 hwnd: ?c.HWND = null,
 edit_hwnd: ?c.HWND = null,
 orig_edit_proc: ?c.WNDPROC = null,
@@ -61,7 +63,15 @@ fn surface(self: *SearchOverlay) *Surface {
     return @alignCast(@fieldParentPtr("search_overlay", self));
 }
 
-pub fn create(self: *SearchOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !void {
+pub fn create(self: *SearchOverlay, parent: c.HWND, instance: ?c.HINSTANCE) void {
+    self.parent_hwnd = parent;
+    self.instance = instance;
+}
+
+fn ensureCreated(self: *SearchOverlay) ?c.HWND {
+    if (self.hwnd) |h| return h;
+    const parent = self.parent_hwnd orelse return null;
+
     const hwnd = c.CreateWindowExW(
         0,
         class_name,
@@ -73,9 +83,9 @@ pub fn create(self: *SearchOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !voi
         0,
         parent,
         null,
-        instance,
+        self.instance,
         self,
-    ) orelse return error.CreateWindowFailed;
+    ) orelse return null;
 
     const edit = c.CreateWindowExW(
         0,
@@ -88,15 +98,19 @@ pub fn create(self: *SearchOverlay, parent: c.HWND, instance: ?c.HINSTANCE) !voi
         0,
         hwnd,
         @ptrFromInt(edit_id),
-        instance,
+        self.instance,
         null,
-    ) orelse return error.CreateWindowFailed;
+    ) orelse {
+        _ = c.DestroyWindow(hwnd);
+        return null;
+    };
     self.edit_hwnd = edit;
     _ = c.SetWindowLongPtrW(edit, c.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
     const prev_proc = c.SetWindowLongPtrW(edit, c.GWLP_WNDPROC, @bitCast(@intFromPtr(&editSubclassProc)));
     self.orig_edit_proc = @ptrFromInt(@as(usize, @bitCast(prev_proc)));
 
     self.updateFont();
+    return hwnd;
 }
 
 pub fn updateFont(self: *SearchOverlay) void {
@@ -167,7 +181,7 @@ pub fn layout(self: *SearchOverlay) void {
 }
 
 pub fn start(self: *SearchOverlay, needle: [:0]const u8) void {
-    const hwnd = self.hwnd orelse return;
+    const hwnd = self.ensureCreated() orelse return;
     const s = self.surface();
     const alloc = s.app.core_app.alloc;
 

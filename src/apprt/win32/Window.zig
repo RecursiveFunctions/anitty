@@ -368,6 +368,11 @@ pub fn restoreFromUndo(app: *App, cw: *UndoHistory.CloseWindowOp) !*Window {
     }
 
     self.active = @min(cw.active, @max(1, self.tabs.items.len) - 1);
+    if (self.tabs.items.len > 0) {
+        self.tab_mru.activate(app.core_app.alloc, self.tabs.items[self.active].id) catch |err| {
+            log.warn("failed to restore tab history err={}", .{err});
+        };
+    }
     self.applyChrome(app.chrome);
     _ = c.ShowWindow(hwnd, c.SW_SHOWNORMAL);
     _ = c.UpdateWindow(hwnd);
@@ -564,12 +569,12 @@ fn activate(self: *Window, index: usize, prev: ?*Surface) void {
     const focus = self.shouldFocus(prev);
     if (index != self.active) self.cancelDrag();
     self.active = index;
-    self.tab_bar.ensureActiveVisible();
     self.tab_mru.activate(self.app.core_app.alloc, self.tabs.items[index].id) catch |err| {
         log.warn("failed to update tab history err={}", .{err});
     };
     self.syncOverlaysOnTabChange();
     self.layout();
+    self.tab_bar.ensureActiveVisible();
     if (focus) self.focusActive();
     self.updateDwmColors(self.app.chrome);
     self.syncDisplayAffinity();
@@ -680,9 +685,9 @@ fn tearOffTab(self: *Window, index: usize, drop: ?c.POINT, grab: i32) bool {
 
     if (self.tabs.items.len == 1) {
         const pt = drop orelse return false;
-        const bar = self.tabBarHeight();
+        const bar = self.tabBarSize();
         const x = pt.x - grab + frame.left;
-        const y = pt.y - @divTrunc(bar, 2) + frame.top;
+        const y = pt.y - @divTrunc(@max(bar.x, bar.y), 2) + frame.top;
         _ = c.SetWindowPos(hwnd, null, x, y, 0, 0, c.SWP_NOSIZE | c.SWP_NOZORDER | c.SWP_NOACTIVATE);
         return true;
     }
@@ -1492,7 +1497,12 @@ pub fn setInitialSize(self: *Window, width: u32, height: u32) void {
         const scale = @as(f32, @floatFromInt(c.GetDpiForWindow(hwnd))) / 96.0;
         const client_w: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(width)) * scale));
         const client_h: u32 = @intFromFloat(@ceil(@as(f32, @floatFromInt(height)) * scale));
-        break :blk outerSize(hwnd, client_w, client_h + @as(u32, @intCast(self.tabBarHeight())));
+        const bar = self.tabBarSize();
+        break :blk outerSize(
+            hwnd,
+            client_w + @as(u32, @intCast(bar.x)),
+            client_h + @as(u32, @intCast(bar.y)),
+        );
     };
     _ = c.SetWindowPos(
         hwnd,
@@ -1507,13 +1517,15 @@ pub fn setInitialSize(self: *Window, width: u32, height: u32) void {
 
 fn configuredOuterSize(self: *const Window, hwnd: c.HWND, surface: *const Surface) c.POINT {
     const config = &self.app.config;
-    const bar_h: u32 = @intCast(self.tabBarHeight());
-    var size = self.defaultGridOuterSize(hwnd, surface, bar_h);
+    const bar = self.tabBarSize();
+    const bar_w: u32 = @intCast(bar.x);
+    const bar_h: u32 = @intCast(bar.y);
+    var size = self.defaultGridOuterSize(hwnd, surface, bar_w, bar_h);
     if (self.default_size) |def| {
         const scale = @as(f32, @floatFromInt(c.GetDpiForWindow(hwnd))) / 96.0;
         if (config.@"window-width" > 0) {
             const client_w: u32 = @as(u32, @intFromFloat(@ceil(@as(f32, @floatFromInt(def.width)) * scale)));
-            size.x = outerSize(hwnd, client_w, 1).x;
+            size.x = outerSize(hwnd, client_w + bar_w, 1).x;
         }
         if (config.@"window-height" > 0) {
             const client_h: u32 = @as(u32, @intFromFloat(@ceil(@as(f32, @floatFromInt(def.height)) * scale))) + bar_h;
@@ -1543,12 +1555,14 @@ pub fn resizeSurface(self: *Window, surface: *Surface, req: apprt.action.ResizeW
 
     var client: c.RECT = .{};
     _ = c.GetClientRect(hwnd, &client);
-    const bar_h: u32 = @intCast(self.tabBarHeight());
+    const bar = self.tabBarSize();
+    const bar_w: u32 = @intCast(bar.x);
+    const bar_h: u32 = @intCast(bar.y);
     const cur_w: u32 = @intCast(@max(1, client.right - client.left));
     const cur_h: u32 = @intCast(@max(1, client.bottom - client.top));
 
     const target_w: u32 = if (req.width > 0)
-        @intFromFloat(@ceil(@as(f32, @floatFromInt(req.width)) * surface.content_scale.x))
+        @as(u32, @intFromFloat(@ceil(@as(f32, @floatFromInt(req.width)) * surface.content_scale.x))) + bar_w
     else
         cur_w;
     const target_h: u32 = if (req.height > 0)
@@ -1563,7 +1577,13 @@ pub fn resizeSurface(self: *Window, surface: *Surface, req: apprt.action.ResizeW
     return true;
 }
 
-fn defaultGridOuterSize(self: *const Window, hwnd: c.HWND, surface: *const Surface, bar_h: u32) c.POINT {
+fn defaultGridOuterSize(
+    self: *const Window,
+    hwnd: c.HWND,
+    surface: *const Surface,
+    bar_w: u32,
+    bar_h: u32,
+) c.POINT {
     const config = &self.app.config;
     const cell = surface.core_surface.size.cell;
     const px_per_pt_x = surface.content_scale.x * 96.0 / 72.0;
@@ -1574,7 +1594,7 @@ fn defaultGridOuterSize(self: *const Window, hwnd: c.HWND, surface: *const Surfa
         @floor(@as(f32, @floatFromInt(pad_x.bottom_right)) * px_per_pt_x));
     const pad_h: u32 = @intFromFloat(@floor(@as(f32, @floatFromInt(pad_y.top_left)) * px_per_pt_y) +
         @floor(@as(f32, @floatFromInt(pad_y.bottom_right)) * px_per_pt_y));
-    return outerSize(hwnd, default_columns * cell.width + pad_w, default_rows * cell.height + pad_h + bar_h);
+    return outerSize(hwnd, default_columns * cell.width + pad_w + bar_w, default_rows * cell.height + pad_h + bar_h);
 }
 
 fn place(self: *Window, prev: ?*Window) void {
@@ -1646,8 +1666,9 @@ fn snapSizingRect(self: *const Window, edge: c.WPARAM, rect: *c.RECT) void {
 
     const frame = outerSize(hwnd, 0, 0);
     const pad = surface.core_surface.size.padding;
-    const base_w: i32 = frame.x + @as(i32, @intCast(pad.left + pad.right));
-    const base_h: i32 = frame.y + self.tabBarHeight() + @as(i32, @intCast(pad.top + pad.bottom));
+    const bar = self.tabBarSize();
+    const base_w: i32 = frame.x + bar.x + @as(i32, @intCast(pad.left + pad.right));
+    const base_h: i32 = frame.y + bar.y + @as(i32, @intCast(pad.top + pad.bottom));
 
     const cur_w = rect.right - rect.left;
     const cur_h = rect.bottom - rect.top;
@@ -1668,8 +1689,12 @@ fn snapSizingRect(self: *const Window, edge: c.WPARAM, rect: *c.RECT) void {
     }
 }
 
-fn tabBarHeight(self: *const Window) i32 {
-    return if (self.tabBarVisible(@max(1, self.tabs.items.len))) self.tab_bar.height() else 0;
+fn tabBarSize(self: *const Window) c.POINT {
+    const insets = self.tabBarInsets(@max(1, self.tabs.items.len));
+    return .{
+        .x = insets.left + insets.right,
+        .y = insets.top,
+    };
 }
 
 fn layout(self: *Window) void {

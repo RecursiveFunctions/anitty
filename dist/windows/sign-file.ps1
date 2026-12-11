@@ -221,7 +221,7 @@ foreach ($path in $resolvedPaths) {
     Write-Host "Authenticode signature present: Subject='$($authSig.SignerCertificate.Subject)' Thumbprint='$($authSig.SignerCertificate.Thumbprint)' Status='$($authSig.Status)'"
 }
 
-if ($env:GITHUB_ENV) {
+if ($env:GITHUB_ENV -and $env:CODESIGNED -ne 'false') {
     [IO.File]::AppendAllText($env:GITHUB_ENV, "CODESIGNED=true`n")
 }
 Write-Host "Successfully signed and verified $($resolvedPaths.Count) file(s)."

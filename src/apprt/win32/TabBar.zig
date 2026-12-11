@@ -492,7 +492,8 @@ fn draw(self: *TabBar, hdc: c.HDC, rect: c.RECT) void {
     c.drawCrossGlyph(hdc, new, if (new_hovered) palette.text else palette.text_inactive, c.scaleDpi(10, layout.dpi), true);
 
     if (self.drop_hint) |i| {
-        const pos = layout.tab_extent * @as(i32, @intCast(i));
+        const visual_index = @as(i32, @intCast(i)) - @as(i32, @intCast(layout.scroll_row));
+        const pos = layout.tab_extent * visual_index;
         const half = @max(1, c.scaleDpi(1, layout.dpi));
         switch (layout.orientation) {
             .horizontal => {
@@ -718,7 +719,11 @@ fn dragTo(self: *TabBar, hwnd: c.HWND, lparam: c.LPARAM) void {
     };
     const pos = dragPos(layout, axis - d.grab);
     const extent = @max(layout.tab_extent, 1);
-    const target: usize = @intCast(@divTrunc(pos + @divTrunc(extent, 2), extent));
+    const visual_target: usize = @intCast(@divTrunc(pos + @divTrunc(extent, 2), extent));
+    const target = @min(
+        visual_target + if (layout.orientation == .vertical) layout.scroll_row else 0,
+        layout.count - 1,
+    );
     if (target != index) {
         const delta = @as(isize, @intCast(target)) - @as(isize, @intCast(index));
         _ = self.window().moveTab(d.surface, delta);
@@ -728,13 +733,16 @@ fn dragTo(self: *TabBar, hwnd: c.HWND, lparam: c.LPARAM) void {
 
 fn leftBar(self: *TabBar, hwnd: c.HWND, pt: c.POINT) bool {
     const win_hwnd = self.window().hwnd orelse return false;
+    const layout = Layout.init(self) orelse return false;
     var bar: c.RECT = .{};
     var win: c.RECT = .{};
     _ = c.GetWindowRect(hwnd, &bar);
     _ = c.GetWindowRect(win_hwnd, &win);
-    if (pt.x < win.left or pt.x >= win.right) return true;
-    const h = bar.bottom - bar.top;
-    return pt.y < bar.top - h or pt.y >= bar.bottom + h;
+    if (!c.rectContains(win, pt.x, pt.y)) return true;
+    return switch (layout.orientation) {
+        .horizontal => pt.y < bar.top - (bar.bottom - bar.top) or pt.y >= bar.bottom + (bar.bottom - bar.top),
+        .vertical => pt.x < bar.left - (bar.right - bar.left) or pt.x >= bar.right + (bar.right - bar.left),
+    };
 }
 
 fn detach(self: *TabBar, index: usize, pt: c.POINT) void {
@@ -812,7 +820,18 @@ pub fn setDropHint(self: *TabBar, hint: ?usize) void {
         if (self.window().hwnd) |parent| {
             var rect: c.RECT = .{};
             _ = c.GetClientRect(parent, &rect);
-            _ = c.SetWindowPos(hwnd, null, 0, 0, rect.right - rect.left, self.height(), c.SWP_SHOWWINDOW | c.SWP_NOACTIVATE);
+            const win = self.window();
+            const location = win.app.config.@"windows-tabs-location";
+            const dpi = c.GetDpiForWindow(parent);
+            const width = c.scaleDpi(
+                std.math.clamp(win.app.config.@"windows-vertical-tabs-width", 140, 480),
+                dpi,
+            );
+            switch (location) {
+                .top => _ = c.SetWindowPos(hwnd, null, 0, 0, rect.right - rect.left, self.height(), c.SWP_SHOWWINDOW | c.SWP_NOACTIVATE),
+                .left => _ = c.SetWindowPos(hwnd, null, 0, 0, width, rect.bottom - rect.top, c.SWP_SHOWWINDOW | c.SWP_NOACTIVATE),
+                .right => _ = c.SetWindowPos(hwnd, null, rect.right - width, 0, width, rect.bottom - rect.top, c.SWP_SHOWWINDOW | c.SWP_NOACTIVATE),
+            }
             self.overlay = true;
         }
     } else if (hint == null and self.overlay) {
@@ -843,8 +862,11 @@ fn outside(self: *TabBar, hwnd: c.HWND, pt: c.POINT) bool {
     if (!c.rectContains(win, pt.x, pt.y)) return true;
     const top = if (c.WindowFromPoint(pt)) |h| c.GetAncestor(h, c.GA_ROOT) else null;
     if (top != win_hwnd) return true;
-    const margin = 2 * (bar.bottom - bar.top);
-    return pt.y < bar.top - margin or pt.y >= bar.bottom + margin;
+    const layout = Layout.init(self) orelse return true;
+    return switch (layout.orientation) {
+        .horizontal => pt.y < bar.top - 2 * (bar.bottom - bar.top) or pt.y >= bar.bottom + 2 * (bar.bottom - bar.top),
+        .vertical => pt.x < bar.left - 2 * (bar.right - bar.left) or pt.x >= bar.right + 2 * (bar.right - bar.left),
+    };
 }
 
 pub fn dropIndex(self: *TabBar, pt: c.POINT) ?usize {
@@ -854,20 +876,44 @@ pub fn dropIndex(self: *TabBar, pt: c.POINT) ?usize {
     if (self.hwnd) |hwnd| if (c.IsWindowVisible(hwnd).toBool()) {
         var r: c.RECT = .{};
         _ = c.GetWindowRect(hwnd, &r);
-        const h = r.bottom - r.top;
-        if (pt.x < r.left or pt.x >= r.right) return null;
-        if (pt.y < r.top - h or pt.y >= r.bottom + @divTrunc(h, 2)) return null;
         const layout = Layout.init(self) orelse return null;
-        const w = @max(layout.tab_extent, 1);
-        const slot: usize = @intCast(@divTrunc(@max(0, pt.x - r.left) + @divTrunc(w, 2), w));
+        const extent = @max(layout.tab_extent, 1);
+        const axis = switch (layout.orientation) {
+            .horizontal => blk: {
+                const h = r.bottom - r.top;
+                if (pt.x < r.left or pt.x >= r.right) return null;
+                if (pt.y < r.top - h or pt.y >= r.bottom + @divTrunc(h, 2)) return null;
+                break :blk pt.x - r.left;
+            },
+            .vertical => blk: {
+                const w = r.right - r.left;
+                if (pt.y < r.top or pt.y >= r.bottom) return null;
+                if (pt.x < r.left - @divTrunc(w, 2) or pt.x >= r.right + @divTrunc(w, 2)) return null;
+                break :blk pt.y - r.top;
+            },
+        };
+        const visual_slot: usize = @intCast(@divTrunc(@max(0, axis) + @divTrunc(extent, 2), extent));
+        const slot = visual_slot + if (layout.orientation == .vertical) layout.scroll_row else 0;
         return @min(slot, count);
     };
     var r: c.RECT = .{};
     _ = c.GetWindowRect(win_hwnd, &r);
     var origin: c.POINT = .{};
     _ = c.ClientToScreen(win_hwnd, &origin);
-    if (!c.rectContains(r, pt.x, pt.y) or pt.y >= origin.y + self.height()) return null;
-    return count;
+    if (!c.rectContains(r, pt.x, pt.y)) return null;
+    const location = win.app.config.@"windows-tabs-location";
+    const dpi = c.GetDpiForWindow(win_hwnd);
+    return switch (location) {
+        .top => if (pt.y < origin.y + self.height()) count else null,
+        .left => blk: {
+            const width = c.scaleDpi(std.math.clamp(win.app.config.@"windows-vertical-tabs-width", 140, 480), dpi);
+            break :blk if (pt.x < origin.x + width) count else null;
+        },
+        .right => blk: {
+            const width = c.scaleDpi(std.math.clamp(win.app.config.@"windows-vertical-tabs-width", 140, 480), dpi);
+            break :blk if (pt.x >= origin.x + (r.right - r.left) - width) count else null;
+        },
+    };
 }
 
 fn endDrag(self: *TabBar, commit: bool) void {
@@ -936,8 +982,8 @@ pub fn startRename(self: *TabBar, index: usize) void {
     const pad = c.scaleDpi(tab_padding, layout.dpi);
     const left = tab_rect.left + pad;
     const right = @max(left + c.scaleDpi(24, layout.dpi), close_rect.left - c.scaleDpi(4, layout.dpi));
-    const edit_h = @max(16, layout.height - c.scaleDpi(10, layout.dpi));
-    const top = @divTrunc(layout.height - edit_h, 2);
+    const edit_h = @max(16, (tab_rect.bottom - tab_rect.top) - c.scaleDpi(10, layout.dpi));
+    const top = tab_rect.top + @divTrunc((tab_rect.bottom - tab_rect.top) - edit_h, 2);
 
     const alloc = win.app.core_app.alloc;
     const current = win.tabTitle(index);
@@ -1118,6 +1164,10 @@ pub fn wndProc(
 
         c.WM_SIZE => {
             self.cancelRename(false);
+            if (Layout.init(self)) |layout| {
+                self.scroll_row = @min(self.scroll_row, layout.maxScrollRow());
+            }
+            self.ensureActiveVisible();
             self.invalidate();
             return 0;
         },

@@ -2365,6 +2365,7 @@ const Action = struct {
                     .previous => .previous,
                     .next => .next,
                     .last => .last,
+                    .last_active => return false,
                     else => .{ .n = @intCast(@backingInt(tab)) },
                 });
             },

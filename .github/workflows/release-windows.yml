@@ -174,7 +174,8 @@ jobs:
           AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
-        run: ./dist/windows/sign-file.ps1 -FilePath build/release/bin/anitty.exe,build/release-avx2/bin/anitty.exe
+          ALLOW_UNSIGNED_RELEASE: "true"
+        run: ./dist/windows/sign-release.ps1 -SignerScript ./dist/windows/sign-file.ps1 -FilePath build/release/bin/anitty.exe,build/release-avx2/bin/anitty.exe
 
       - name: Package zips
         if: env.SKIP_RELEASE != 'true'
@@ -215,7 +216,8 @@ jobs:
           AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
-        run: ./dist/windows/sign-file.ps1 -FilePath "dist/windows/out/anitty-$env:VERSION-windows-x86_64-setup.exe","dist/windows/out/anitty-$env:VERSION-windows-x86_64-avx2-setup.exe"
+          ALLOW_UNSIGNED_RELEASE: "true"
+        run: ./dist/windows/sign-release.ps1 -SignerScript ./dist/windows/sign-file.ps1 -FilePath "dist/windows/out/anitty-$env:VERSION-windows-x86_64-setup.exe","dist/windows/out/anitty-$env:VERSION-windows-x86_64-avx2-setup.exe"
 
       - name: Collect assets
         if: env.SKIP_RELEASE != 'true'

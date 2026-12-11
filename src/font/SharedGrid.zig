@@ -211,6 +211,7 @@ pub fn getIndex(
             error.CannotOpenResource,
             error.UnknownFileFormat,
             error.InvalidFileFormat,
+            error.InvalidCharMapHandle,
             => {
                 log.warn(
                     "unable to load face for codepoint={X} err={}",

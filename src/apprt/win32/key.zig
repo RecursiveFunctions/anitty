@@ -53,9 +53,15 @@ pub fn translateState(
         .action = action,
         .key = physical_key,
         .mods = mods,
+        .win32 = .{
+            .virtual_key = @truncate(vk & 0xFF),
+            .scan_code = @truncate((lp >> 16) & 0xFF),
+            .extended = (lp & (1 << 24)) != 0,
+        },
     };
 
     if (action == .release or isModifierVk(vk)) {
+        event.win32.has_unicode_char = true;
         if (!isModifierVk(vk)) event.unshifted_codepoint = unshiftedCodepoint(vk, hkl);
         return event;
     }
@@ -71,9 +77,16 @@ pub fn translateState(
         event.utf8 = buf[0..utf16ToUtf8(wbuf[0..1], buf)];
         return event;
     }
-    if (n == 0) return event;
+    if (n == 0) {
+        if (!mods.ctrl) event.win32.has_unicode_char = true;
+        return event;
+    }
 
     const wlen = @min(@as(usize, @intCast(n)), wbuf.len);
+    if (!mods.ctrl and wlen == 1) {
+        event.win32.has_unicode_char = true;
+        event.win32.unicode_char = wbuf[0];
+    }
     const len = utf16ToUtf8(wbuf[0..wlen], buf);
     if (len == 0) return event;
     event.utf8 = buf[0..len];

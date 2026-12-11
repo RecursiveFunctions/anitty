@@ -104,14 +104,18 @@ pub const SemanticPrompt = struct {
     /// This starts as false and becomes true the first time the cursor
     /// enters prompt or input content. That happens through
     /// `cursorSetSemanticContent`, or through `cursorCopy` when the copied
-    /// cursor is already in prompt or input content. Resetting the screen
-    /// sets it back to false.
+    /// cursor is already in prompt or input content. Once true, it stays
+    /// true for the life of the screen, even across a reset.
     ///
     /// Rows are only marked as prompts while the cursor is in prompt or
     /// input content. So when this is false, no row on the screen is a
     /// prompt, and code that searches for prompt rows can skip the search.
     /// For example, `Terminal.eraseDisplay` uses this to avoid scanning
     /// the screen for a prompt on every full-screen erase.
+    ///
+    /// This also tells callers whether prompts were ever detected on this
+    /// screen. A reset or erase removes prompt rows but not the program
+    /// that emitted them, so neither clears this.
     ///
     /// Code that marks rows as prompts in some new way must also set this
     /// to true. Otherwise, code that relies on this flag, such as
@@ -437,6 +441,7 @@ pub fn memoryUsage(self: *const Screen) MemoryUsage {
 /// - Deletes all Kitty graphics
 /// - Resets Kitty Keyboard settings
 /// - Disables protection mode
+/// - Resets semantic prompt click settings but keeps `semantic_prompt.seen`
 ///
 pub fn reset(self: *Screen) void {
     // Reset our pages
@@ -484,7 +489,10 @@ pub fn reset(self: *Screen) void {
     self.charset = .{};
     self.kitty_keyboard = .{};
     self.protected_mode = .off;
-    self.semantic_prompt = .disabled;
+    self.semantic_prompt = .{
+        .seen = self.semantic_prompt.seen,
+        .click = SemanticPrompt.disabled.click,
+    };
     self.clearSelection();
 }
 
@@ -2125,7 +2133,7 @@ pub inline fn resize(
     // modify its X/Y for reflow. Do this before changing any state since
     // tracking the pin can fail.
     const saved_cursor_pin: ?*Pin = saved_cursor: {
-        if (!opts.reflow or self.no_scrollback) break :saved_cursor null;
+        if (!opts.reflow) break :saved_cursor null;
         const sc = self.saved_cursor orelse break :saved_cursor null;
         const pin = self.pages.pin(.{ .active = .{
             .x = sc.x,
@@ -2275,31 +2283,33 @@ pub inline fn resize(
 
     // If we reflowed a saved cursor, update it.
     if (saved_cursor_pin) |p| {
-        // This should never fail because a non-null saved_cursor_pin
-        // implies a non-null saved_cursor.
-        const sc = &self.saved_cursor.?;
-        if (self.pages.pointFromPin(.active, p.*)) |pt| {
-            sc.x = @intCast(pt.active.x);
-            sc.y = @intCast(pt.active.y);
+        if (!self.no_scrollback) {
+            // This should never fail because a non-null saved_cursor_pin
+            // implies a non-null saved_cursor.
+            const sc = &self.saved_cursor.?;
+            if (self.pages.pointFromPin(.active, p.*)) |pt| {
+                sc.x = @intCast(pt.active.x);
+                sc.y = @intCast(pt.active.y);
 
-            // If we had pending wrap set and we're no longer at the end of
-            // the line, we unset the pending wrap and move the cursor to
-            // reflect the correct next position.
-            if (sc.pending_wrap and sc.x != opts.cols - 1) {
+                // If we had pending wrap set and we're no longer at the end of
+                // the line, we unset the pending wrap and move the cursor to
+                // reflect the correct next position.
+                if (sc.pending_wrap and sc.x != opts.cols - 1) {
+                    sc.pending_wrap = false;
+                    sc.x += 1;
+                }
+            } else {
+                // I think this can happen if the screen is resized to be
+                // less rows or less cols and our saved cursor moves outside
+                // the active area. In this case, there isn't anything really
+                // reasonable we can do so we just move the cursor to the
+                // top-left. It may be reasonable to also move the cursor to
+                // match the primary cursor. Any behavior is fine since this is
+                // totally unspecified.
+                sc.x = 0;
+                sc.y = 0;
                 sc.pending_wrap = false;
-                sc.x += 1;
             }
-        } else {
-            // I think this can happen if the screen is resized to be
-            // less rows or less cols and our saved cursor moves outside
-            // the active area. In this case, there isn't anything really
-            // reasonable we can do so we just move the cursor to the
-            // top-left. It may be reasonable to also move the cursor to
-            // match the primary cursor. Any behavior is fine since this is
-            // totally unspecified.
-            sc.x = 0;
-            sc.y = 0;
-            sc.pending_wrap = false;
         }
     }
 
@@ -11691,6 +11701,26 @@ test "Screen: cursorSetHyperlink OOM + URI too large for string alloc" {
     try testing.expect(base_capacity < s.cursor.page_pin.node.page().hyperlinkCapacity());
     // And that our string_bytes increased as well.
     try testing.expect(base_string_bytes < s.cursor.page_pin.node.capacity().string_bytes);
+}
+
+test "Screen: startHyperlink URI larger than the string alloc" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    const io = testing.io;
+
+    var s = try init(io, alloc, .{ .cols = 80, .rows = 24, .max_scrollback_bytes = 0 });
+    defer s.deinit();
+
+    // One byte more than a standard page's strings hold, so the page
+    // has to grow before the URI fits.
+    const uri: [pagepkg.std_capacity.string_bytes + 1]u8 = @splat('a');
+    try s.startHyperlink(&uri, null);
+
+    const page = s.cursor.page_pin.node.page();
+    try testing.expect(page.capacity.string_bytes > pagepkg.std_capacity.string_bytes);
+    try testing.expectEqual(1, page.hyperlink_set.count());
+    const entry = page.hyperlink_set.get(page.memory, s.cursor.hyperlink_id);
+    try testing.expectEqualStrings(&uri, entry.uri.slice(page.memory));
 }
 
 test "Screen: increaseCapacity cursor style ref count preserved" {

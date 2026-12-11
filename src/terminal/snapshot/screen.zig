@@ -346,7 +346,6 @@ pub fn decode(
     io_: std.Io,
     alloc: Allocator,
     options: TerminalScreen.Options,
-    right_margin: ?u16,
 ) DecodeError!Decoded {
     // Decode and finish the self-contained SCREEN record before consuming any
     // of the PAGE records which follow it.
@@ -445,8 +444,13 @@ pub fn decode(
                 .x = x,
                 .y = y,
                 .cursor_style = header.cursor_style,
-                .pending_wrap = header.cursor_flags.pending_wrap and
-                    (x == row_pin.node.cols() - 1 or x == right_margin),
+                // Keep a pending wrap at whatever column it was saved. It is
+                // usually the last column, but a terminal can also leave one
+                // at a right margin (DECSLRM), or at any column after the
+                // margins change (DECRC, or turning DECLRMM off). Clearing it
+                // would make the next character overwrite the cursor cell
+                // instead of wrapping to the next row.
+                .pending_wrap = header.cursor_flags.pending_wrap,
                 .protected = header.cursor_flags.protected,
                 .style = header.cursor_pen,
                 .hyperlink_implicit_id = header.hyperlink_implicit_id,
@@ -469,7 +473,7 @@ pub fn decode(
                 options.max_scrollback_bytes == 0,
             .cursor = cursor,
             .saved_cursor = if (saved_cursor) |value|
-                value.terminal(options.cols, options.rows, right_margin)
+                value.terminal(options.cols, options.rows)
             else
                 null,
             .charset = header.charset,
@@ -854,7 +858,6 @@ pub const SavedCursor = struct {
         self: SavedCursor,
         cols: u16,
         rows: u16,
-        right_margin: ?u16,
     ) TerminalScreen.SavedCursor {
         const x = @min(self.x, cols - 1);
         return .{
@@ -862,8 +865,8 @@ pub const SavedCursor = struct {
             .y = @min(self.y, rows - 1),
             .style = self.pen,
             .protected = self.flags.protected,
-            .pending_wrap = self.flags.pending_wrap and
-                (x == cols - 1 or x == right_margin),
+            // Valid at any column, as for the cursor in decode().
+            .pending_wrap = self.flags.pending_wrap,
             .origin = self.flags.origin,
             .charset = self.charset,
         };
@@ -1790,7 +1793,6 @@ test "framed native SCREEN and PAGE sequence" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 8, .rows = 8, .max_scrollback_bytes = 0 },
-        null,
     );
     defer decoded.deinit();
     try std.testing.expectEqual(TerminalScreenKey.alternate, decoded.key);
@@ -1991,7 +1993,6 @@ test "SCREEN encodes the minimal complete-page active suffix" {
             .rows = screen_rows,
             .max_scrollback_bytes = null,
         },
-        null,
     );
     defer decoded.deinit();
     try std.testing.expectEqual(TerminalScreenKey.primary, decoded.key);
@@ -2078,7 +2079,6 @@ test "SCREEN encoding preserves a compressed suffix page" {
         testing.io,
         testing.allocator,
         .{ .cols = 8, .rows = 2, .max_scrollback_bytes = 0 },
-        null,
     );
     defer decoded.deinit();
     try testing.expectEqual(
@@ -2114,15 +2114,15 @@ test "SCREEN restoration normalizes invalid cursor positions" {
             .expected_y = 1,
             .expected_pending_wrap = true,
         },
-        // Pending wrap away from the final column would trip native printing
-        // assertions, so retain the position and clear only that flag.
+        // A pending wrap away from the last column is valid, for example
+        // at a right margin, so it is kept.
         .{
             .x = 0,
             .y = 0,
             .pending_wrap = true,
             .expected_x = 0,
             .expected_y = 0,
-            .expected_pending_wrap = false,
+            .expected_pending_wrap = true,
         },
     };
 
@@ -2160,7 +2160,6 @@ test "SCREEN restoration normalizes invalid cursor positions" {
             std.testing.io,
             std.testing.allocator,
             .{ .cols = 2, .rows = 2, .max_scrollback_bytes = 0 },
-            null,
         );
         defer decoded.deinit();
 
@@ -2218,7 +2217,6 @@ test "SCREEN validates pending wrap against a mixed-width cursor page" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 8, .rows = 1, .max_scrollback_bytes = 0 },
-        null,
     );
     defer decoded.deinit();
 
@@ -2275,7 +2273,6 @@ test "SCREEN resizes a decoded max-width page to a narrow width" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 8, .rows = 1, .max_scrollback_bytes = 0 },
-        null,
     );
     defer decoded.deinit();
 
@@ -2326,7 +2323,6 @@ test "SCREEN clamps a decoded saved cursor to terminal dimensions" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 2, .rows = 2, .max_scrollback_bytes = 0 },
-        null,
     );
     defer decoded.deinit();
 
@@ -2368,7 +2364,6 @@ test "SCREEN restoration rejects invalid and incomplete sequences" {
             std.testing.io,
             std.testing.allocator,
             .{ .cols = 2, .rows = 2, .max_scrollback_bytes = 0 },
-            null,
         ) catch continue;
         restored.deinit();
         try std.testing.expect(false);
@@ -2389,7 +2384,6 @@ test "SCREEN restoration rejects invalid and incomplete sequences" {
                 std.testing.io,
                 failing.allocator(),
                 .{ .cols = 2, .rows = 2, .max_scrollback_bytes = 0 },
-                null,
             ),
         );
     }
@@ -2422,7 +2416,6 @@ test "SCREEN restoration rejects invalid and incomplete sequences" {
             std.testing.io,
             std.testing.allocator,
             .{ .cols = 2, .rows = 2, .max_scrollback_bytes = 0 },
-            null,
         ),
     );
 }
@@ -2504,7 +2497,6 @@ test "SCREEN decode ignores an invalid cursor hyperlink" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 1, .rows = 1 },
-        null,
     );
     defer decoded.deinit();
     try std.testing.expectEqual(null, decoded.screen.cursor.hyperlink);
@@ -2576,7 +2568,6 @@ test "SCREEN decode ignores a PAGE with an empty hyperlink URI" {
         std.testing.io,
         std.testing.allocator,
         .{ .cols = 1, .rows = 1 },
-        null,
     );
     defer decoded.deinit();
 

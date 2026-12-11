@@ -29,7 +29,15 @@
 
 ## Recent Changes
 
-[`1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033) (Nov 17, 2026) — Discord/upstream bugfixes after `3fb0cc4dd`:
+Unreleased — Upstream Ghostty sync, split click-through, and Windows CLI/VT fixes:
+
+- Added `split-focus-click-through` on Windows (first click on an inactive split focuses it without sending an accidental terminal click unless enabled) and wired `anitty +toggle-quick-terminal` over Windows IPC.
+- Closing a tab or split now skips the confirmation prompt when a shell doesn't emit prompt markers (like plain `cmd.exe`), while still confirming active commands under shell integration.
+- Fixed resize/reflow crashes on multi-page wrapped lines, kept soft-wrapped URLs and wide characters intact during scroll-region edits (such as in vim), and fixed skin-tone emoji width and color font selection.
+- Stripped trailing punctuation from clickable file paths, restricted HTML export links to safe URL schemes, cut stale keypress redraws, improved `+ssh` tunnel/command handling, and fixed MSVC `libghostty-vt` builds.
+- Windows release CI now auto-publishes on code pushes to `windows`, skips already-released commits, and embeds the latest `CHANGELOG.md` section.
+
+Previous — [`1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033) (Nov 17, 2026) — Discord/upstream bugfixes after `3fb0cc4dd`:
 
 - Clear stuck right-click / context-menu mouse state so tmux and other mouse-mode apps stop seeing a held right button.
 - Command Palette and Tab Overview no longer stack; overlays refresh or close when tabs and surfaces change; UI chrome follows OSC 10/11 colors.

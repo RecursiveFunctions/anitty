@@ -2,10 +2,18 @@ name: Release Windows
 
 on:
   push:
+    branches:
+      - "windows"
     tags:
       - "windows-v*"
-  schedule:
-    - cron: "0 6 * * *"
+    paths-ignore:
+      - "**/*.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "AUTHORS"
+      - ".kilo/**"
+      - "windows/docs/**"
+      - ".github/VOUCHED.td"
   workflow_dispatch:
     inputs:
       version:
@@ -16,7 +24,7 @@ on:
         description: "Sync with upstream ghostty-org/ghostty main before building"
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -44,7 +52,7 @@ jobs:
           fetch-depth: 0
 
       - name: Sync with upstream ghostty-org/ghostty
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync_upstream)
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_upstream
         shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
@@ -64,7 +72,7 @@ jobs:
               git push origin "HEAD:$env:REF_NAME"
               if ($LASTEXITCODE -ne 0) { throw "Failed to push merged commits to origin/$env:REF_NAME" }
             }
-          } elseif ($env:EVENT_NAME -eq 'schedule') {
+          } elseif ($env:EVENT_NAME -eq 'workflow_dispatch') {
             Write-Host "Already up to date with upstream/main."
           }
 
@@ -93,10 +101,10 @@ jobs:
           $tag = "windows-v$v"
           $headSha = (git rev-parse HEAD).Trim()
           $skip = 'false'
-          if ($env:EVENT_NAME -eq 'schedule') {
+          if ($env:EVENT_NAME -eq 'push' -and $env:REF_TYPE -ne 'tag') {
             gh release view $tag --repo $env:REPOSITORY *> $null
             if ($LASTEXITCODE -eq 0) {
-              Write-Host "Release $tag already exists on scheduled run; skipping rebuild."
+              Write-Host "Release $tag already exists for this commit; skipping rebuild."
               $skip = 'true'
             }
           }
@@ -242,8 +250,33 @@ jobs:
               "If this build was produced without a code-signing certificate configured, Windows SmartScreen may ask you to confirm (More info, then Run anyway). Verify downloads against ``SHA256SUMS.txt``, or upgrade in-place via **Command Palette → Check for Updates**."
             }
             $sums = (Get-Content "release-assets/SHA256SUMS.txt" -Raw).Trim()
+            $changelogSection = ''
+            if (Test-Path CHANGELOG.md) {
+              $sections = @()
+              $current = $null
+              foreach ($line in Get-Content CHANGELOG.md) {
+                if ($line -match '^##\s+(.+)$') {
+                  if ($current) { $sections += $current }
+                  $current = @{ Heading = $Matches[1]; Body = @() }
+                } elseif ($current) {
+                  $current.Body += $line
+                }
+              }
+              if ($current) { $sections += $current }
+              foreach ($s in $sections) {
+                $body = ($s.Body -join "`n").Trim()
+                if ($body) {
+                  $changelogSection = "### $($s.Heading)`n`n$body"
+                  break
+                }
+              }
+            }
             $codeSigningPolicy = "### Code signing policy`n`nFree code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).`n- **Committers and reviewers:** [@RecursiveFunctions](https://github.com/RecursiveFunctions)`n- **Approvers:** [@RecursiveFunctions](https://github.com/RecursiveFunctions)`n- **Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it."
             $notes = "Anitty $env:VERSION, an unofficial native Win32 terminal emulator forked from [Ghostty](https://github.com/ghostty-org/ghostty).`n`n**Install:** download ``Anitty-Windows-Setup-x64-avx2.exe`` (recommended for 2013+ AVX2 CPUs) or ``Anitty-Windows-Setup-x64.exe`` (baseline compatibility) and run it (per-user, no admin needed).`n**Portable:** unzip ``Anitty-Windows-x64-avx2.zip`` or ``Anitty-Windows-x64.zip`` and run ``anitty\bin\anitty.exe``.`n**In-App Update:** run ``Check for Updates`` from the Command Palette (``ctrl+shift+p``) to automatically download (choosing ``-avx2`` on AVX2 CPUs), SHA-256 verify, and install updates.`n`n$signingNotice`n`n### SHA-256 Checksums`n``````text`n$sums`n```````n`n$codeSigningPolicy`n`n### Credits`nBuilt on [ghostty-org/ghostty](https://github.com/ghostty-org/ghostty) with initial Win32 runtime from [phalladar/ghostty-windows](https://github.com/phalladar/ghostty-windows).`n`nPer [AI_POLICY.md](https://github.com/RecursiveFunctions/anitty/blob/windows/AI_POLICY.md): Zig 0.17 rebase, CI release pipeline, and additional Win32 features were developed with AI assistance ([Kilo Code](https://github.com/Kilo-Org/kilocode) + home-grown grass-fed free-range gluten-free local LLMs in a homelab), with human review, builds, and testing. See [README-windows.md](https://github.com/RecursiveFunctions/anitty/blob/windows/dist/windows/README-windows.md#credits) for the full breakdown."
+
+            if ($changelogSection) {
+              $notes = $notes.Replace("`n`n$signingNotice", "`n`n### Recent Changes`n`n$changelogSection`n`n$signingNotice")
+            }
 
             gh release create $env:TAG @files --repo $env:REPOSITORY --target $env:TARGET_SHA --title "Anitty $env:VERSION" --notes $notes
           }

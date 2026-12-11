@@ -7,6 +7,26 @@ Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds 
 
 ## [Unreleased]
 
+### Added
+
+- **Split focus click-through (`split-focus-click-through`)**: Clicking an inactive split pane focuses it without sending that first click into the terminal by default; set to `true` to focus and click/select in one gesture.
+- **Quick terminal CLI on Windows**: `anitty +toggle-quick-terminal` (with `--class` and `--help`) now toggles the quick terminal in a running Windows instance.
+- **Updated color schemes**: Synced bundled iTerm2 themes to the Nov 23 release.
+
+### Changed
+
+- **Smarter close confirmation**: Closing a tab or split only prompts when shell integration has detected prompts and a command is running, so plain `cmd.exe` or shells without OSC 133 close cleanly by default.
+- **Keybind listing**: `+list-keybinds` and formatted config output now include prefixes like `performable:` and `unconsumed:`.
+- **Windows release CI**: Code pushes to `windows` and `windows-v*` tags auto-publish releases, skip already-published commits, and embed the latest changelog section.
+
+### Fixed
+
+- **Terminal reflow**: Fixed resize crashes and dropped formatting when wrapped lines with emoji or hyperlinks span multiple scrollback pages.
+- **Scroll regions & prompts**: Scrolling inside apps like vim keeps wrapped URLs and wide characters intact, and preserves prompt jump marks under left/right margins.
+- **Skin-tone emoji**: Emoji bases with skin-tone modifiers now take 2 cells and pick color emoji fonts properly.
+- **Paths & HTML export**: File path hover strips trailing sentence punctuation (`.`, `?`, `!`, `;`), and HTML copy/export blocks unsafe link schemes like `javascript:` while percent-encoding non-ASCII URLs.
+- **Rendering & stability**: Typing no longer draws an extra stale frame before the shell echoes, idle frames skip per-cell link hashing, `+new-window`/`+new-tab` honor `--help`, `+ssh` skips terminfo setup on tunnels and non-interactive commands, broken font charmaps fall back cleanly, and MSVC `libghostty-vt` builds link cleanly.
+
 ## [1.4.1-windows.18895.gfb7a033] — 2026-11-17
 
 Release: [`windows-v1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033).

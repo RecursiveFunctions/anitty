@@ -328,7 +328,8 @@ const DerivedConfig = struct {
     copy_on_select: configpkg.CopyOnSelect,
     right_click_action: configpkg.RightClickAction,
     middle_click_action: configpkg.MiddleClickAction,
-    confirm_close_surface: configpkg.ConfirmCloseSurface,
+    confirm_close_surface: ?configpkg.ConfirmCloseSurface,
+    split_focus_click_through: bool,
     cursor_click_to_move: bool,
     desktop_notifications: bool,
     font: font.SharedGridSet.DerivedConfig,
@@ -410,6 +411,7 @@ const DerivedConfig = struct {
             .right_click_action = config.@"right-click-action",
             .middle_click_action = config.@"middle-click-action",
             .confirm_close_surface = config.@"confirm-close-surface",
+            .split_focus_click_through = config.@"split-focus-click-through",
             .cursor_click_to_move = config.@"cursor-click-to-move",
             .desktop_notifications = config.@"desktop-notifications",
             .font = try font.SharedGridSet.DerivedConfig.init(alloc, config),
@@ -1023,16 +1025,22 @@ pub fn needsConfirmQuit(self: *Surface) bool {
     // We check this first to avoid the locking overhead below.
     if (self.child_exited) return false;
 
-    // Check the configuration for confirming close behavior.
-    return switch (self.config.confirm_close_surface) {
-        .always => true,
-        .false => false,
-        .true => true: {
-            self.renderer_state.mutex.lockUncancelable(global.io());
-            defer self.renderer_state.mutex.unlock(global.io());
-            break :true !self.io.terminal.cursorIsAtPrompt();
-        },
+    // Explicit values other than `true` don't depend on terminal state.
+    if (self.config.confirm_close_surface) |mode| switch (mode) {
+        .always => return true,
+        .false => return false,
+        .true => {},
     };
+
+    self.renderer_state.mutex.lockUncancelable(global.io());
+    defer self.renderer_state.mutex.unlock(global.io());
+
+    // When unset, don't confirm if a prompt has never been detected.
+    if (self.config.confirm_close_surface == null and
+        !self.io.terminal.screens.get(.primary).?.semantic_prompt.seen)
+        return false;
+
+    return !self.io.terminal.cursorIsAtPrompt();
 }
 
 /// Called from the app thread to handle mailbox messages to our specific
@@ -1656,6 +1664,31 @@ fn modsChanged(self: *Surface, mods: input.Mods) void {
             log.warn("failed to notify renderer of mods change err={}", .{err});
         };
     }
+}
+
+/// Call this with the mods a mouse event carries. They only differ from
+/// ours if we missed the key event that changed them: a release can go to
+/// another app after a global hotkey takes focus, or be held back while an
+/// input method is composing. A mouse shape that a modifier key set would
+/// then be stale, so set it again from the mods.
+///
+/// The renderer state mutex MUST NOT be held.
+fn mouseModsChanged(self: *Surface, mods: input.Mods) !void {
+    if (self.mouse.modsEqual(mods)) return;
+    self.modsChanged(mods);
+
+    if ((SurfaceMouse{
+        .physical_key = .unidentified,
+        .mouse_event = self.io.terminal.flags.mouse_event,
+        .mouse_shape = self.io.terminal.mouse_shape,
+        .mods = self.mouse.mods,
+        .over_link = self.mouse.over_link,
+        .hidden = self.mouse.hidden,
+    }).modsToMouseShape()) |shape| _ = try self.rt_app.performAction(
+        .{ .surface = self },
+        .mouse_shape,
+        shape,
+    );
 }
 
 /// Call this whenever the mouse moves or mods changed. The time
@@ -2495,6 +2528,17 @@ fn setSelection(self: *Surface, sel_: ?terminal.Selection) !void {
     }
 }
 
+/// Clear the selection and queue a render if there was one.
+///
+/// This must be called with the renderer mutex held.
+fn clearSelection(self: *Surface) !void {
+    if (self.io.terminal.screens.active.selection == null) return;
+    try self.setSelection(null);
+    self.queueRender() catch |err| {
+        log.warn("failed to queue render after clear selection err={}", .{err});
+    };
+}
+
 /// Set a selection and, per `copy_on_select`, copy it to the clipboard.
 /// For committing selection gestures (mouse release, select-all binding).
 ///
@@ -2993,12 +3037,10 @@ pub fn keyCallback(
         if (self.config.selection_clear_on_typing or
             event.key == .escape)
         {
-            try self.setSelection(null);
+            try self.clearSelection();
         }
 
-        if (self.config.scroll_to_bottom.keystroke) self.io.terminal.scrollViewport(.bottom);
-
-        try self.queueRender();
+        if (self.config.scroll_to_bottom.keystroke) try self.scrollToBottom();
     }
 
     return .consumed;
@@ -3425,6 +3467,10 @@ fn encodeKeyOpts(self: *const Surface) input.key_encode.Options {
     const t = &self.io.terminal;
 
     var opts: input.key_encode.Options = .fromTerminal(t);
+    if (comptime builtin.target.os.tag == .windows) {
+        opts.win32_input = t.modes.get(.win32_input);
+        return opts;
+    }
     if (comptime builtin.target.os.tag != .macos) return opts;
 
     opts.macos_option_as_alt = self.config.macos_option_as_alt orelse detect: {
@@ -3708,7 +3754,7 @@ pub fn scrollCallback(
         // The selection can occur if the user uses the shift mod key to
         // override mouse grabbing from the window.
         if (self.isMouseReporting()) {
-            try self.setSelection(null);
+            try self.clearSelection();
         }
 
         // If we're in alternate screen with alternate scroll enabled, then
@@ -3722,7 +3768,7 @@ pub fn scrollCallback(
             if (y.delta != 0) {
                 // When we send mouse events as cursor keys we always
                 // clear the selection.
-                try self.setSelection(null);
+                try self.clearSelection();
 
                 const seq = if (self.io.terminal.modes.get(.cursor_keys)) seq: {
                     // cursor key: application mode
@@ -3962,7 +4008,7 @@ pub fn mouseButtonCallback(
     if (self.mouse.hidden) self.showMouse();
 
     // Update our modifiers if they changed
-    self.modsChanged(mods);
+    try self.mouseModsChanged(mods);
 
     // This is set to true if the terminal is allowed to capture the shift
     // modifier. Note we can do this more efficiently probably with less
@@ -4089,7 +4135,7 @@ pub fn mouseButtonCallback(
             // In any other mouse button scenario without shift pressed we
             // clear the selection since the underlying application can handle
             // that in any way (i.e. "scrolling").
-            try self.setSelection(null);
+            try self.clearSelection();
 
             // We also set the left click count to 0 so that if mouse reporting
             // is disabled in the middle of press (before release) we don't
@@ -4783,7 +4829,7 @@ pub fn cursorPosCallback(
     if (self.mouse.hidden) self.showMouse();
 
     // Update our modifiers if they changed
-    if (mods) |v| self.modsChanged(v);
+    if (mods) |v| try self.mouseModsChanged(v);
 
     // The mouse position in the viewport
     const pos_vp = self.posToViewport(pos.x, pos.y);
@@ -4858,6 +4904,10 @@ pub fn cursorPosCallback(
         } else null;
 
         self.mouseReport(button, .motion, self.mouse.mods, pos);
+
+        // A link we were over may have lost its highlight above, and
+        // the report's write doesn't redraw.
+        if (over_link) try self.queueRender();
 
         // If we're doing mouse motion tracking, we do not support text
         // selection.
@@ -4975,6 +5025,7 @@ pub fn posToViewport(self: Surface, xpos: f64, ypos: f64) terminal.point.Coordin
 ///
 /// Precondition: the render_state mutex must be held.
 fn scrollToBottom(self: *Surface) !void {
+    if (self.io.terminal.screens.active.viewportIsBottom()) return;
     self.io.terminal.scrollViewport(.{ .bottom = {} });
     try self.queueRender();
 }
@@ -5246,13 +5297,9 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
 
                 // Clear the selection if configured to do so.
                 if (self.config.selection_clear_on_copy) {
-                    if (self.setSelection(null)) {
-                        self.queueRender() catch |err| {
-                            log.warn("failed to queue render after clear selection err={}", .{err});
-                        };
-                    } else |err| {
+                    self.clearSelection() catch |err| {
                         log.warn("failed to clear selection after copy err={}", .{err});
-                    }
+                    };
                 }
 
                 return true;

@@ -651,6 +651,15 @@ fn showContextMenu(self: *Surface, hwnd: c.HWND, pt_client: c.POINT) void {
     const menu = c.CreatePopupMenu() orelse return;
     defer _ = c.DestroyMenu(menu);
 
+    const url = self.core_surface.contextMenuUrlAtPos(alloc, .{
+        .x = @floatFromInt(pt_client.x),
+        .y = @floatFromInt(pt_client.y),
+    }) catch |err| url: {
+        log.warn("error resolving context menu URL err={}", .{err});
+        break :url null;
+    };
+    defer if (url) |value| alloc.free(value);
+
     const has_sel = self.core_surface.hasSelection();
     const has_clip = clipboard.hasText();
     const is_split = if (self.window.tabIndex(self)) |idx|
@@ -660,7 +669,7 @@ fn showContextMenu(self: *Surface, hwnd: c.HWND, pt_client: c.POINT) void {
 
     appendContextMenuItem(alloc, menu, has_sel, .copy, i18n._("Copy"), L("Copy"));
     appendContextMenuItem(alloc, menu, has_clip, .paste, i18n._("Paste"), L("Paste"));
-    if (self.hover_url != null) {
+    if (url != null) {
         appendContextMenuItem(alloc, menu, true, .copy_url, i18n._("Copy URL"), L("Copy URL"));
     }
     _ = c.AppendMenuW(menu, c.MF_SEPARATOR, 0, null);
@@ -692,10 +701,21 @@ fn showContextMenu(self: *Surface, hwnd: c.HWND, pt_client: c.POINT) void {
     if (cmd_id == 0 or !self.initialized or self.detached) return;
 
     const cmd = std.enums.fromInt(ContextMenuCmd, cmd_id) orelse return;
+    if (cmd == .copy_url) {
+        const value = url orelse return;
+        self.setClipboard(.standard, &.{.{
+            .mime = "text/plain",
+            .data = value,
+        }}, false) catch |err| {
+            log.warn("error copying context menu URL err={}", .{err});
+        };
+        return;
+    }
+
     const action: input.Binding.Action = switch (cmd) {
         .copy => .{ .copy_to_clipboard = .mixed },
         .paste => .paste_from_clipboard,
-        .copy_url => .copy_url_to_clipboard,
+        .copy_url => unreachable,
         .split_right => .{ .new_split = .right },
         .split_down => .{ .new_split = .down },
         .toggle_split_zoom => .toggle_split_zoom,

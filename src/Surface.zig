@@ -4549,6 +4549,42 @@ fn refreshAppHyperlinkPointer(
     );
 }
 
+pub fn contextMenuUrlAtPos(
+    self: *Surface,
+    alloc: Allocator,
+    pos: apprt.CursorPos,
+) !?[:0]u8 {
+    self.renderer_state.mutex.lockUncancelable(global.io());
+    defer self.renderer_state.mutex.unlock(global.io());
+
+    const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
+    const point = self.posToViewport(pos.x, pos.y);
+    const pin = screen.pages.pin(.{ .viewport = point }) orelse return null;
+
+    if (self.config.link_osc8 and pin.rowAndCell().cell.hyperlink) {
+        const uri = self.osc8URI(pin) orelse return null;
+        if (uri.len == 0) return null;
+        return try alloc.dupeSentinel(u8, uri, 0);
+    }
+
+    const link = try self.linkAtPin(pin, null) orelse return null;
+    switch (link.action) {
+        .open => {
+            const str = try screen.selectionString(alloc, .{
+                .sel = link.selection,
+                .trim = self.config.clipboard_trim_trailing_spaces,
+            });
+            defer alloc.free(str);
+            return try alloc.dupeSentinel(u8, str, 0);
+        },
+        ._open_osc8 => {
+            const uri = self.osc8URI(link.selection.start()) orelse return null;
+            if (uri.len == 0) return null;
+            return try alloc.dupeSentinel(u8, uri, 0);
+        },
+    }
+}
+
 fn linkAtPos(
     self: *Surface,
     pos: apprt.CursorPos,

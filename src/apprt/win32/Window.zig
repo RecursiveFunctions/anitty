@@ -676,6 +676,47 @@ pub fn dropTab(self: *Window, index: usize, pt: c.POINT, grab: i32) void {
     _ = self.tearOffTab(index, pt, grab);
 }
 
+fn droppedWindowOrigin(
+    location: configpkg.Config.WindowsTabsLocation,
+    pt: c.POINT,
+    grab: i32,
+    bar: c.POINT,
+    frame: c.RECT,
+    window_width: i32,
+) c.POINT {
+    return switch (location) {
+        .top => .{
+            .x = pt.x - grab + frame.left,
+            .y = pt.y - @divTrunc(bar.y, 2) + frame.top,
+        },
+        .left => .{
+            .x = pt.x - @divTrunc(bar.x, 2) + frame.left,
+            .y = pt.y - grab + frame.top,
+        },
+        .right => .{
+            .x = pt.x - window_width + @divTrunc(bar.x, 2) - frame.right,
+            .y = pt.y - grab + frame.top,
+        },
+    };
+}
+
+test "dropped window origin follows tab orientation" {
+    const pt: c.POINT = .{ .x = 500, .y = 300 };
+    const frame: c.RECT = .{ .left = -8, .top = -31, .right = 8, .bottom = 8 };
+    try std.testing.expectEqual(
+        c.POINT{ .x = 472, .y = 253 },
+        droppedWindowOrigin(.top, pt, 20, .{ .x = 0, .y = 32 }, frame, 800),
+    );
+    try std.testing.expectEqual(
+        c.POINT{ .x = 382, .y = 249 },
+        droppedWindowOrigin(.left, pt, 20, .{ .x = 220, .y = 0 }, frame, 800),
+    );
+    try std.testing.expectEqual(
+        c.POINT{ .x = -198, .y = 249 },
+        droppedWindowOrigin(.right, pt, 20, .{ .x = 220, .y = 0 }, frame, 800),
+    );
+}
+
 fn tearOffTab(self: *Window, index: usize, drop: ?c.POINT, grab: i32) bool {
     const hwnd = self.hwnd orelse return false;
     if (index >= self.tabs.items.len) return false;
@@ -685,10 +726,17 @@ fn tearOffTab(self: *Window, index: usize, drop: ?c.POINT, grab: i32) bool {
 
     if (self.tabs.items.len == 1) {
         const pt = drop orelse return false;
-        const bar = self.tabBarSize();
-        const x = pt.x - grab + frame.left;
-        const y = pt.y - @divTrunc(@max(bar.x, bar.y), 2) + frame.top;
-        _ = c.SetWindowPos(hwnd, null, x, y, 0, 0, c.SWP_NOSIZE | c.SWP_NOZORDER | c.SWP_NOACTIVATE);
+        var rect: c.RECT = .{};
+        _ = c.GetWindowRect(hwnd, &rect);
+        const origin = droppedWindowOrigin(
+            self.app.config.@"windows-tabs-location",
+            pt,
+            grab,
+            self.tabBarSize(),
+            frame,
+            rect.right - rect.left,
+        );
+        _ = c.SetWindowPos(hwnd, null, origin.x, origin.y, 0, 0, c.SWP_NOSIZE | c.SWP_NOZORDER | c.SWP_NOACTIVATE);
         return true;
     }
     return self.spawnWindow(index, drop, grab, false) != null;
@@ -707,18 +755,28 @@ fn spawnWindow(self: *Window, index: usize, drop: ?c.POINT, grab: i32, live: boo
         return null;
     };
     const target_hwnd = target.hwnd.?;
-    const bar = if (target.tabBarVisible(1)) target.tab_bar.height() else 0;
+    const bar = target.tabBarSize();
+    const content_w: u32 = @intCast(@max(1, content.right - content.left));
+    const content_h: u32 = @intCast(@max(1, content.bottom - content.top));
     const size = outerSize(
         target_hwnd,
-        @intCast(@max(1, content.right - content.left)),
-        @intCast(@max(1, content.bottom - content.top + bar)),
+        content_w + @as(u32, @intCast(bar.x)),
+        content_h + @as(u32, @intCast(bar.y)),
     );
 
     var x: i32 = 0;
     var y: i32 = 0;
     if (drop) |pt| {
-        x = pt.x - grab + frame.left;
-        y = if (bar > 0) pt.y - @divTrunc(bar, 2) + frame.top else pt.y + @divTrunc(frame.top, 2);
+        const origin = droppedWindowOrigin(
+            target.app.config.@"windows-tabs-location",
+            pt,
+            grab,
+            bar,
+            frame,
+            size.x,
+        );
+        x = origin.x;
+        y = origin.y;
     } else {
         var rect: c.RECT = .{};
         _ = c.GetWindowRect(hwnd, &rect);

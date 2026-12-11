@@ -255,6 +255,12 @@ pub const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = ProcThreadAttributeValue(
     true,
     false,
 );
+pub const PROC_THREAD_ATTRIBUTE_HANDLE_LIST = ProcThreadAttributeValue(
+    .ProcThreadAttributeHandleList,
+    false,
+    true,
+    false,
+);
 
 // Types needed for ntdll calls
 pub const ACCESS_MASK = windows.ACCESS_MASK;
@@ -320,6 +326,9 @@ pub const exp = struct {
             lpPreviousValue: ?PVOID,
             lpReturnSize: ?*SIZE_T,
         ) callconv(.winapi) BOOL;
+        pub extern "kernel32" fn DeleteProcThreadAttributeList(
+            lpAttributeList: LPPROC_THREAD_ATTRIBUTE_LIST,
+        ) callconv(.winapi) void;
         pub extern "kernel32" fn PeekNamedPipe(
             hNamedPipe: HANDLE,
             lpBuffer: ?LPVOID,
@@ -691,6 +700,7 @@ pub const exp = struct {
 };
 
 pub const ProcThreadAttributeNumber = enum(DWORD) {
+    ProcThreadAttributeHandleList = 2,
     ProcThreadAttributePseudoConsole = 22,
     _,
 };

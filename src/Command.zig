@@ -357,10 +357,6 @@ fn startWindows(self: *Command, arena: Allocator) !void {
         if (null_fd) |fd| _ = windows.exp.kernel32.CloseHandle(fd);
     }
 
-    // TODO: In the case of having FDs instead of pty, need to set up
-    // attributes such that the child process only inherits these handles,
-    // then set bInheritsHandles below.
-
     const attribute_list, const stdin, const stdout, const stderr = if (self.pseudo_console) |pseudo_console| b: {
         var attribute_list_size: usize = undefined;
         _ = windows.exp.kernel32.InitializeProcThreadAttributeList(
@@ -393,12 +389,61 @@ fn startWindows(self: *Command, arena: Allocator) !void {
         const stdin = if (self.stdin) |f| f.handle else null_fd.?;
         const stdout = if (self.stdout) |f| f.handle else null_fd.?;
         const stderr = if (self.stderr) |f| f.handle else null_fd.?;
-        break :b .{ null, stdin, stdout, stderr };
+
+        // Restrict inheritance to only the stdio handles via
+        // PROC_THREAD_ATTRIBUTE_HANDLE_LIST so unrelated inheritable handles
+        // in the parent do not leak into the child.
+        var handles_buf: [3]windows.HANDLE = undefined;
+        var handle_count: usize = 0;
+        for ([_]windows.HANDLE{ stdin, stdout, stderr }) |h| {
+            var dup = false;
+            for (handles_buf[0..handle_count]) |existing| {
+                if (existing == h) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                _ = windows.exp.kernel32.SetHandleInformation(h, 0x00000001, 0x00000001);
+                handles_buf[handle_count] = h;
+                handle_count += 1;
+            }
+        }
+        const inherit_handles = try arena.dupe(windows.HANDLE, handles_buf[0..handle_count]);
+
+        var attribute_list_size: usize = undefined;
+        _ = windows.exp.kernel32.InitializeProcThreadAttributeList(
+            null,
+            1,
+            0,
+            &attribute_list_size,
+        );
+
+        const attribute_list_buf = try arena.alloc(u8, attribute_list_size);
+        if (windows.exp.kernel32.InitializeProcThreadAttributeList(
+            attribute_list_buf.ptr,
+            1,
+            0,
+            &attribute_list_size,
+        ) == windows.FALSE) return windows.unexpectedError(windows.GetLastError());
+
+        if (windows.exp.kernel32.UpdateProcThreadAttribute(
+            attribute_list_buf.ptr,
+            0,
+            windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            @ptrCast(inherit_handles.ptr),
+            inherit_handles.len * @sizeOf(windows.HANDLE),
+            null,
+            null,
+        ) == windows.FALSE) return windows.unexpectedError(windows.GetLastError());
+
+        break :b .{ attribute_list_buf.ptr, stdin, stdout, stderr };
     };
+    defer windows.exp.kernel32.DeleteProcThreadAttributeList(attribute_list);
 
     var startup_info_ex = windows.STARTUPINFOEX{
         .StartupInfo = .{
-            .cb = if (attribute_list != null) @sizeOf(windows.STARTUPINFOEX) else @sizeOf(windows.STARTUPINFOW),
+            .cb = @sizeOf(windows.STARTUPINFOEX),
             .hStdError = stderr,
             .hStdOutput = stdout,
             .hStdInput = stdin,
@@ -425,8 +470,7 @@ fn startWindows(self: *Command, arena: Allocator) !void {
         _ = windows.exp.kernel32.CloseHandle(j);
     };
 
-    var flags: windows.DWORD = windows.CREATE_UNICODE_ENVIRONMENT;
-    if (attribute_list != null) flags |= windows.EXTENDED_STARTUPINFO_PRESENT;
+    var flags: windows.DWORD = windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT;
     if (job != null) flags |= windows.CREATE_SUSPENDED;
 
     var process_information: windows.PROCESS_INFORMATION = undefined;
@@ -435,7 +479,7 @@ fn startWindows(self: *Command, arena: Allocator) !void {
         command_line_w.ptr,
         null,
         null,
-        if (attribute_list != null) windows.FALSE else windows.TRUE,
+        if (self.pseudo_console != null) windows.FALSE else windows.TRUE,
         flags,
         if (env_w) |w| w.ptr else null,
         if (cwd_w) |w| w.ptr else null,

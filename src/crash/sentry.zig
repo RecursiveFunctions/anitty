@@ -149,7 +149,6 @@ fn initThread(gpa: Allocator, environ_map_: std.process.Environ.Map) !void {
     //errdefer transport.deinit();
 
     const opts = sentry.c.sentry_options_new();
-    errdefer sentry.c.sentry_options_free(opts);
     sentry.c.sentry_options_set_release_n(
         opts,
         build_config.version_string.ptr,
@@ -172,7 +171,7 @@ fn initThread(gpa: Allocator, environ_map_: std.process.Environ.Map) !void {
         sentry.c.sentry_options_set_debug(opts, @intFromBool(true));
     }
 
-    // Initialize
+    // Initialize - sentry_init takes ownership of opts and frees it on failure.
     if (sentry.c.sentry_init(opts) != 0) return error.SentryInitFailed;
 
     // Setup some basic tags that we always want present

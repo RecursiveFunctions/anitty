@@ -39,6 +39,7 @@ extern "kernel32" fn SetHandleInformation(h: *anyopaque, mask: c.DWORD, flags: c
 pub const Kind = enum(u8) {
     new_window = 0,
     new_tab = 1,
+    toggle_quick_terminal = 2,
 };
 
 pub const Request = struct {
@@ -286,6 +287,10 @@ pub const Server = struct {
         defer self.overrides = null;
 
         log.info("ipc request kind={t} surface_id={x}", .{ request.kind, request.surface_id });
+        if (request.kind == .toggle_quick_terminal) {
+            _ = try app.quick_terminal.toggle(app);
+            return;
+        }
         const target = if (request.surface_id != 0)
             app.core_app.findSurfaceByID(request.surface_id)
         else
@@ -303,6 +308,7 @@ pub const Server = struct {
                 }
                 break :tab try Window.create(app, null);
             },
+            .toggle_quick_terminal => unreachable,
         };
         if (window.hwnd) |hwnd| {
             if (c.IsIconic(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_RESTORE);
@@ -363,7 +369,7 @@ pub fn send(
     const request: Request = switch (action) {
         .new_window => .{ .kind = .new_window, .surface_id = 0, .arguments = value.arguments },
         .new_tab => .{ .kind = .new_tab, .surface_id = value.surface_id, .arguments = value.arguments },
-        .toggle_quick_terminal => return false,
+        .toggle_quick_terminal => .{ .kind = .toggle_quick_terminal, .surface_id = 0, .arguments = null },
     };
 
     var class_buf: [64:0]u16 = undefined;
@@ -382,6 +388,10 @@ pub fn send(
     defer alloc.free(text);
 
     const hwnd = c.FindWindowExW(c.HWND_MESSAGE, null, class.ptr, text.ptr) orelse {
+        if (action == .toggle_quick_terminal) {
+            printError("No running Anitty instance found.\n");
+            return error.IPCFailed;
+        }
         log.info("no running instance found, launching a new one", .{});
         return launch(alloc, target, request.arguments);
     };
@@ -485,6 +495,11 @@ test "ipc encode/decode round trip" {
     const req2 = try decode(alloc, empty);
     try testing.expectEqual(Kind.new_window, req2.kind);
     try testing.expect(req2.arguments == null);
+
+    const quick = try encode(alloc, .{ .kind = .toggle_quick_terminal, .surface_id = 0, .arguments = null });
+    const req3 = try decode(alloc, quick);
+    try testing.expectEqual(Kind.toggle_quick_terminal, req3.kind);
+    try testing.expect(req3.arguments == null);
 }
 
 test "ipc decode rejects malformed payloads" {

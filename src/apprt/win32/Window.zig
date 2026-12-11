@@ -848,7 +848,11 @@ fn removeTab(self: *Window, index: usize) void {
     if (index < self.active) {
         self.active -= 1;
     } else if (index == self.active) {
-        self.activate(@min(index, remaining - 1), tab.focused);
+        const next_index = switch (self.app.config.@"window-close-tab-focus") {
+            .right => @min(index, remaining - 1),
+            .left => index -| 1,
+        };
+        self.activate(next_index, tab.focused);
     }
 
     var recorded = false;

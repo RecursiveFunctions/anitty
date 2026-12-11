@@ -60,6 +60,7 @@ mouse_mods: input.Mods = .{},
 mouse_hidden: bool = false,
 mouse_tracking: bool = false,
 mouse_buttons: u16 = 0,
+suppress_left_mouse_release: bool = false,
 drop_target: ?*DropTarget = null,
 is_cmd_shell: bool = false,
 
@@ -584,6 +585,8 @@ fn mouseButton(
     lparam: c.LPARAM,
 ) bool {
     const hwnd = self.hwnd orelse return false;
+    const switching_split = state == .press and button == .left and
+        !self.focused and !self.detached and self.window.activeSurface() != self;
     if (state == .press and (button == .left or button == .right)) _ = c.SetFocus(hwnd);
     self.mouseMove(wparam, lparam);
 
@@ -592,10 +595,18 @@ fn mouseButton(
         .press => {
             if (self.mouse_buttons == 0) _ = c.SetCapture(hwnd);
             self.mouse_buttons |= bit;
+            if (switching_split and (!self.initialized or !self.core_surface.config.split_focus_click_through)) {
+                self.suppress_left_mouse_release = true;
+                return true;
+            }
         },
         .release => {
             self.mouse_buttons &= ~bit;
             if (self.mouse_buttons == 0 and c.GetCapture() == hwnd) _ = c.ReleaseCapture();
+            if (button == .left and self.suppress_left_mouse_release) {
+                self.suppress_left_mouse_release = false;
+                return true;
+            }
         },
     }
 
@@ -701,7 +712,9 @@ fn showContextMenu(self: *Surface, hwnd: c.HWND, pt_client: c.POINT) void {
 
 fn captureLost(self: *Surface) void {
     const buttons = self.mouse_buttons;
+    const suppress_left = self.suppress_left_mouse_release;
     self.mouse_buttons = 0;
+    self.suppress_left_mouse_release = false;
     self.mouse_tracking = false;
     self.trackMouseLeave();
     if (buttons == 0 or !self.initialized) return;
@@ -713,6 +726,7 @@ fn captureLost(self: *Surface) void {
     for (std.enums.values(input.MouseButton)) |button| {
         const bit = @as(u16, 1) << @intCast(@backingInt(button));
         if (buttons & bit == 0) continue;
+        if (button == .left and suppress_left) continue;
         _ = self.core_surface.mouseButtonCallback(.release, button, mods) catch |err| {
             log.warn("error in mouse button callback err={}", .{err});
         };

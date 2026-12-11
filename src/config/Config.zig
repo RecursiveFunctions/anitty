@@ -2311,6 +2311,23 @@ keybind: Keybinds = .{},
 ///   * `end` - Insert the new tab at the end of the tab list.
 @"window-new-tab-position": WindowNewTabPosition = .current,
 
+/// Which tab to focus after the currently focused tab is closed.
+///
+/// Valid values:
+///
+///   * `right` - Focus the tab to the right of the closed tab. This is the
+///     default.
+///
+///   * `left` - Focus the tab to the left of the closed tab.
+///
+/// If the closed tab is on the far edge in the chosen direction (the
+/// leftmost tab with `left`, or the rightmost tab with `right`), focus
+/// falls back to the only available neighbor. Closing a tab that is not
+/// currently focused never changes which tab is focused.
+///
+/// Available since: 1.5.0
+@"window-close-tab-focus": WindowCloseTabFocus = .right,
+
 /// Whether to show the tab bar.
 ///
 /// Valid values:
@@ -2443,6 +2460,19 @@ keybind: Keybinds = .{},
 ///
 /// Default is false.
 @"focus-follows-mouse": bool = false,
+
+/// Whether the left click that focuses an inactive split pane also interacts
+/// with that pane. If `true`, clicking and dragging into an inactive pane focuses
+/// it and starts selecting text in a single gesture. The click that activates
+/// the split is also sent to terminal programs that have mouse reporting enabled.
+///
+/// If `false`, the first click only focuses the pane.
+///
+/// The default value is `false`.
+///
+/// On macOS and Windows, this only applies to splits in the currently focused
+/// window (or when clicking a split other than the window's active split).
+@"split-focus-click-through": bool = false,
 
 /// Whether to allow programs running in the terminal to read/write to the
 /// system clipboard (OSC 52, for googling). The default is to allow clipboard
@@ -2623,11 +2653,23 @@ keybind: Keybinds = .{},
 
 /// Confirms that a surface should be closed before closing it.
 ///
-/// This defaults to `true`. If set to `false`, surfaces will close without
-/// any confirmation. This can also be set to `always`, which will always
-/// confirm closing a surface, even if shell integration says a process isn't
-/// running.
-@"confirm-close-surface": ConfirmCloseSurface = .true,
+/// Ghostty skips the confirmation when it detects that the shell is at a
+/// prompt. Detecting a prompt requires shell integration or another program
+/// that emits semantic prompt sequences (OSC 133).
+///
+/// Valid values:
+///
+/// * unset (default) - Confirm unless the shell is at a prompt, but only if
+///   Ghostty can detect prompts in this surface. If it can't, close without
+///   confirmation.
+///
+/// * `true` - Confirm unless the shell is at a prompt. If Ghostty can't
+///   detect prompts, always confirm.
+///
+/// * `false` - Never confirm.
+///
+/// * `always` - Always confirm, even at a prompt.
+@"confirm-close-surface": ?ConfirmCloseSurface = null,
 
 /// Whether or not to quit after the last surface is closed.
 ///
@@ -4014,8 +4056,7 @@ term: []const u8 = "xterm-ghostty",
 ///    beta testing by thousands of people. It is generally stable but
 ///    will likely have more bugs than the stable channel.
 ///
-/// Changing this configuration requires a full restart of
-/// Ghostty to take effect.
+/// Changing this value at runtime takes effect at the next update check.
 ///
 /// This only works on macOS since only macOS has an auto-update feature.
 @"auto-update-channel": ?build_config.ReleaseChannel = null,
@@ -7747,7 +7788,7 @@ pub const Keybinds = struct {
 
             var writer: std.Io.Writer = .fixed(&buf);
             writer.print("{f}", .{k}) catch return error.OutOfMemory;
-            try v.formatEntries(&writer, formatter);
+            try v.formatEntries(&writer, 0, formatter);
         }
 
         // Format table bindings
@@ -7763,7 +7804,7 @@ pub const Keybinds = struct {
 
                 var writer: std.Io.Writer = .fixed(&buf);
                 writer.print("{s}/{f}", .{ table_name, k }) catch return error.OutOfMemory;
-                try v.formatEntries(&writer, formatter);
+                try v.formatEntries(&writer, table_name.len + 1, formatter);
             }
         }
     }
@@ -7849,6 +7890,65 @@ pub const Keybinds = struct {
             \\
         ;
         try std.testing.expectEqualStrings(want, buf.written());
+    }
+
+    test "formatConfig flags" {
+        const testing = std.testing;
+
+        var arena = ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+
+        // Each case is formatted on its own because the order of the
+        // formatted keybinds isn't stable. The output parses back to the
+        // same output, so the flags survive a round trip.
+        const cases = [_]struct { []const []const u8, []const u8 }{
+            .{
+                &.{"performable:ctrl+c=copy_to_clipboard"},
+                "keybind = performable:ctrl+c=copy_to_clipboard:mixed\n",
+            },
+            .{
+                &.{"performable:unconsumed:global:all:ctrl+a=new_window"},
+                "keybind = all:global:unconsumed:performable:ctrl+a=new_window\n",
+            },
+            .{
+                &.{"unconsumed:ctrl+a>n=new_window"},
+                "keybind = unconsumed:ctrl+a>n=new_window\n",
+            },
+            .{
+                &.{ "performable:ctrl+a=new_window", "chain=new_tab" },
+                "keybind = performable:ctrl+a=new_window\nkeybind = chain=new_tab\n",
+            },
+            .{
+                &.{"foo/performable:ctrl+a=new_window"},
+                "keybind = foo/performable:ctrl+a=new_window\n",
+            },
+        };
+
+        for (cases) |case| {
+            const inputs, const want = case;
+
+            var list: Keybinds = .{};
+            for (inputs) |input| try list.parseCLI(alloc, input);
+
+            var buf: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer buf.deinit();
+            try list.formatEntry(formatterpkg.entryFormatter("keybind", &buf.writer));
+            try testing.expectEqualStrings(want, buf.written());
+
+            // Parse the output back and format it again.
+            var reparsed: Keybinds = .{};
+            var lines = std.mem.splitScalar(u8, buf.written(), '\n');
+            while (lines.next()) |line| {
+                const value = std.mem.cutPrefix(u8, line, "keybind = ") orelse continue;
+                try reparsed.parseCLI(alloc, value);
+            }
+
+            var again: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer again.deinit();
+            try reparsed.formatEntry(formatterpkg.entryFormatter("keybind", &again.writer));
+            try testing.expectEqualStrings(want, again.written());
+        }
     }
 
     test "parseCLI table definition" {
@@ -9597,6 +9697,12 @@ pub const WindowSaveState = enum {
 pub const WindowNewTabPosition = enum {
     current,
     end,
+};
+
+/// See window-close-tab-focus
+pub const WindowCloseTabFocus = enum {
+    right,
+    left,
 };
 
 /// See macos-dock-drop-behavior

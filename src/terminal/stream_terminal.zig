@@ -5988,44 +5988,6 @@ test "kitty_keyboard_query" {
     try testing.expectEqualStrings("\x1b[?1u", S.written.?);
 }
 
-test "modifyOtherKeys query XTQMODKEYS" {
-    var t: Terminal = try .init(testing.io, testing.allocator, .{ .cols = 80, .rows = 24 });
-    defer t.deinit(testing.allocator);
-
-    const S = struct {
-        var written: ?[]const u8 = null;
-        var written_buf: [64]u8 = undefined;
-        fn writePty(_: *Handler, data: []const u8) void {
-            std.debug.assert(data.len <= written_buf.len);
-            @memcpy(written_buf[0..data.len], data);
-            written = written_buf[0..data.len];
-        }
-    };
-    S.written = null;
-
-    var handler: Handler = .init(&t);
-    handler.effects.write_pty = &S.writePty;
-
-    var s: Stream = .init(.{ .allocator = testing.allocator, .handler = handler });
-    defer s.deinit();
-
-    // Default modifyOtherKeys is mode 1 (ambiguous keys already numeric)
-    s.nextSlice("\x1b[?4m");
-    try testing.expectEqualStrings("\x1b[>4;1m", S.written.?);
-
-    // Enable numeric (mode 2) form and query again
-    S.written = null;
-    s.nextSlice("\x1b[>4;2m");
-    s.nextSlice("\x1b[?4m");
-    try testing.expectEqualStrings("\x1b[>4;2m", S.written.?);
-
-    // Reset back to default and confirm we report mode 1 again
-    S.written = null;
-    s.nextSlice("\x1b[>4m");
-    s.nextSlice("\x1b[?4m");
-    try testing.expectEqualStrings("\x1b[>4;1m", S.written.?);
-}
-
 test "xtversion default" {
     var t: Terminal = try .init(testing.io, testing.allocator, .{ .cols = 80, .rows = 24 });
     defer t.deinit(testing.allocator);

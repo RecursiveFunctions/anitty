@@ -334,8 +334,11 @@ pub fn present(
     if (presentation_health == .healthy) {
         if (target.exportDmabuf(self.provider.egl_display, self.provider.egl_context)) |dmabuf| {
             return .{ .dmabuf = dmabuf };
-        } else |_| {
-            log.warn("failed to export DMABUF, falling back to CPU presentation", .{});
+        } else |err| {
+            log.warn(
+                "failed to export DMABUF, falling back to CPU presentation for this surface err={}",
+                .{err},
+            );
         }
     }
 
@@ -494,6 +497,10 @@ pub fn initAtlasTexture(
     const format: gl.Texture.Format, const internal_format: gl.Texture.InternalFormat =
         switch (atlas.format) {
             .grayscale => .{ .red, .red },
+            // `src/font/face/freetype.zig` uses FT_PIXEL_MODE_BGRA
+            // https://freetype.org/freetype2/docs/reference/ft2-basic_types.html#ft_pixel_mode
+            // This is a premultiplied-alpha sRGB format that cannot use the
+            // graphics API srgba decoding which expects straight-alpha
             .bgra => .{ .bgra, .rgba },
             else => @panic("unsupported atlas format for OpenGL texture"),
         };

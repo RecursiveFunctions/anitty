@@ -2359,8 +2359,8 @@ pub const PageFormatter = struct {
         };
     }
 
-    /// Write a string with HTML escaping. Used for escaping href attributes
-    /// and other HTML attribute values.
+    /// Write the start of a run of cells drawn with `style`: an SGR sequence
+    /// for VT, or a `<div>` with inline CSS for HTML.
     fn formatStyleOpen(
         self: PageFormatter,
         comptime emit: Format,

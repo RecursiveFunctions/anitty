@@ -207,17 +207,19 @@ pub fn exportDmabuf(
     }
 }
 
-/// Read the current contents of the framebuffer into CPU memory.
+/// Copy the rendered frame into `export_framebuffer`, flipped vertically.
 ///
-/// This is used by the CPU readback presentation fallback. The
-/// returned data is tightly-packed RGBA8 with premultiplied alpha,
-/// i.e. `width * 4` bytes per row, containing sRGB-encoded values:
-/// `GL_FRAMEBUFFER_SRGB` has no effect on `ReadPixels`, so the stored
-/// values are returned verbatim.
+/// OpenGL stores the bottom row first, but consumers of the frame expect
+/// the top row first. Swapping the destination Y bounds of the blit flips
+/// the image as part of the copy.
 fn blitToExport(self: *const Self) !void {
     if (comptime is_windows) {
         return error.ExportUnavailable;
     } else {
+        // We disable GL_FRAMEBUFFER_SRGB while doing this blit, otherwise
+        // the values may be linearized as they're copied, but even though
+        // the draw framebuffer has a linear internal format, the values in
+        // it should be sRGB, not linear!
         try gl.disable(gl.c.GL_FRAMEBUFFER_SRGB);
         defer gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch |err| {
             log.err("Error re-enabling GL_FRAMEBUFFER_SRGB, err={}", .{err});
@@ -244,6 +246,13 @@ fn blitToExport(self: *const Self) !void {
     }
 }
 
+/// Read the current contents of the framebuffer into CPU memory.
+///
+/// This is used by the CPU readback presentation fallback. The
+/// returned data is tightly-packed RGBA8 with premultiplied alpha,
+/// i.e. `width * 4` bytes per row, containing sRGB-encoded values:
+/// `GL_FRAMEBUFFER_SRGB` has no effect on `ReadPixels`, so the stored
+/// values are returned verbatim.
 pub fn readPixelsAlloc(self: *const Self, alloc: std.mem.Allocator) ![]u8 {
     const flip_succeeded = if (comptime is_windows)
         false

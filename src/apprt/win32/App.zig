@@ -268,7 +268,7 @@ pub fn wakeup(self: *App) void {
 fn tick(self: *App) void {
     self.tick_pending.store(false, .release);
     log.debug("tick", .{});
-    self.core_app.tick(self) catch |err| {
+    self.core_app.tick() catch |err| {
         log.warn("error during app tick err={}", .{err});
     };
 }

@@ -253,6 +253,10 @@ test "encode keyboard report follows conformance level" {
 test "encode memory checksum report" {
     var buf: [max_memory_checksum_report_encode_size]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&buf);
-    try encodeMemoryChecksumReport(&writer, 42);
-    try std.testing.expectEqualStrings("\x1BP42!~0000\x1B\\", writer.buffered());
+    try encodeMemoryChecksumReport(&writer, 123);
+    try std.testing.expectEqualStrings("\x1BP123!~0000\x1B\\", writer.buffered());
+
+    writer = .fixed(&buf);
+    try encodeMemoryChecksumReport(&writer, std.math.maxInt(u16));
+    try std.testing.expectEqual(max_memory_checksum_report_encode_size, writer.buffered().len);
 }

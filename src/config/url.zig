@@ -574,7 +574,7 @@ test "url regex" {
         "//foo",
         // a trailing period does not make a bare path dotted
         "see foo/bar.",
-        // unclosed IPv6 bracket should not backtrack quadratically
+        // unclosed IPv6 bracket is not a URL
         "http://[aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     };
     for (no_match_cases) |input| {

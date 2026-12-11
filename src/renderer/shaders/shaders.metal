@@ -742,6 +742,9 @@ fragment float4 cell_text_fragment(
     case ATLAS_COLOR: {
       float4 color = textureColor.sample(textureSampler, in.tex_coord);
 
+      // `src/font/face/coretext.zig` has a `renderGlyph()` that requests
+      // Display-P3 (sRGB encoded) with premultiplied alpha. To linearly blend,
+      // we need to decode this to premultiplied linear RGB.
       if (uniforms.use_linear_blending && color.a > 0.0) {
         color.rgb /= color.a;
         color = linearize(color);

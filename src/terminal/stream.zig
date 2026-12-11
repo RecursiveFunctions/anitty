@@ -4196,6 +4196,46 @@ test "stream: DECSTR dispatch" {
     }
 }
 
+test "stream: device status dispatch" {
+    const H = struct {
+        calls: usize = 0,
+        value: ?Action.DeviceStatus = null,
+
+        pub fn vt(self: *@This(), comptime action: Action.Tag, value: Action.Value(action)) void {
+            switch (action) {
+                .device_status => {
+                    self.calls += 1;
+                    self.value = value;
+                },
+                else => {},
+            }
+        }
+    };
+
+    const cases = [_]struct {
+        input: []const u8,
+        value: ?Action.DeviceStatus = null,
+    }{
+        .{ .input = "\x1b[5n", .value = .{ .request = .operating_status } },
+        .{ .input = "\x1b[?26n", .value = .{ .request = .keyboard_status } },
+        .{ .input = "\x1b[?63;123n", .value = .{ .request = .memory_checksum, .id = 123 } },
+        .{ .input = "\x1b[?63n", .value = .{ .request = .memory_checksum } },
+        // Only DECCKSR takes an id.
+        .{ .input = "\x1b[?26;1n" },
+        .{ .input = "\x1b[?63;1;2n" },
+        .{ .input = "\x1b[n" },
+        // Unknown requests are ignored.
+        .{ .input = "\x1b[?64n" },
+    };
+
+    for (cases) |case| {
+        var s: Stream(H) = .init(.{ .handler = .{} });
+        s.nextSlice(case.input);
+        try testing.expectEqual(@intFromBool(case.value != null), s.handler.calls);
+        try testing.expectEqual(case.value, s.handler.value);
+    }
+}
+
 test "stream: DECRQCRA dispatch" {
     const H = struct {
         calls: usize = 0,

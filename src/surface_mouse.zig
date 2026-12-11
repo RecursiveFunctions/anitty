@@ -49,7 +49,6 @@ pub fn keyToMouseShape(self: SurfaceMouse) ?MouseShape {
 ///
 /// null is returned when the mouse shape does not need changing.
 pub fn modsToMouseShape(self: SurfaceMouse) ?MouseShape {
-
     // Exceptions: link hover or hidden state overrides any other shape
     // processing and does not change state.
     //

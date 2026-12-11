@@ -578,6 +578,10 @@ pub const Action = union(enum) {
     /// Go to the last tab.
     last_tab,
 
+    /// Go to the most recently active tab. Repeating this toggles between
+    /// the current tab and the previously active tab.
+    last_active_tab,
+
     /// Go to the tab with the specific index, starting from 1.
     ///
     /// If the tab number is higher than the number of tabs,
@@ -1482,6 +1486,7 @@ pub const Action = union(enum) {
             .previous_tab,
             .next_tab,
             .last_tab,
+            .last_active_tab,
             .goto_tab,
             .move_tab,
             .move_tab_to_new_window,

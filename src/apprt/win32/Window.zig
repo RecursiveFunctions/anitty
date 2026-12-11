@@ -10,6 +10,7 @@ const TabBar = @import("TabBar.zig");
 const SplitView = @import("SplitView.zig");
 const CommandPalette = @import("CommandPalette.zig");
 const TabOverview = @import("TabOverview.zig");
+const TabMru = @import("TabMru.zig").TabMru;
 const UndoHistory = @import("UndoHistory.zig");
 const SessionState = @import("SessionState.zig");
 const c = @import("c.zig");
@@ -28,6 +29,8 @@ app: *App,
 hwnd: ?c.HWND = null,
 tabs: std.ArrayList(Tab) = .empty,
 active: usize = 0,
+next_tab_id: u64 = 1,
+tab_mru: TabMru = .{},
 tab_bar: TabBar = .{},
 split_view: SplitView = .{},
 command_palette: CommandPalette = .{},
@@ -52,6 +55,7 @@ display_off: bool = false,
 power_notify: ?c.HPOWERNOTIFY = null,
 
 pub const Tab = struct {
+    id: u64,
     tree: SplitView.Tree,
     focused: *Surface,
     title_override: ?[:0]const u8 = null,
@@ -288,7 +292,9 @@ pub fn restoreFromSession(app: *App, sw: SessionState.SavedWindow) !*Window {
             if (to.len > 0) try alloc.dupeSentinel(u8, to, 0) else null
         else
             null;
+        const id = self.allocTabId();
         try self.tabs.append(alloc, .{
+            .id = id,
             .tree = tree,
             .focused = focus_surface,
             .title_override = tab_title,
@@ -336,7 +342,9 @@ pub fn restoreFromUndo(app: *App, cw: *UndoHistory.CloseWindowOp) !*Window {
     for (cw.tabs) |*saved| {
         var it = saved.tree.iterator();
         while (it.next()) |node| node.view.attachToWindow(self);
+        const id = self.allocTabId();
         self.tabs.appendAssumeCapacity(.{
+            .id = id,
             .tree = saved.tree,
             .focused = saved.focused,
             .title_override = saved.title_override,
@@ -402,6 +410,38 @@ pub fn tabTitle(self: *const Window, index: usize) []const u8 {
     return tab.title_override orelse tab.focused.getEffectiveTitle() orelse "Anitty";
 }
 
+pub fn forgetTabId(self: *Window, id: u64) void {
+    self.tab_mru.remove(id);
+}
+
+pub fn makeRestoredTab(
+    self: *Window,
+    tree: SplitView.Tree,
+    focused: *Surface,
+    title_override: ?[:0]const u8,
+) Tab {
+    return .{
+        .id = self.allocTabId(),
+        .tree = tree,
+        .focused = focused,
+        .title_override = title_override,
+    };
+}
+
+fn allocTabId(self: *Window) u64 {
+    const id = self.next_tab_id;
+    self.next_tab_id +%= 1;
+    if (self.next_tab_id == 0) self.next_tab_id = 1;
+    return id;
+}
+
+fn tabIndexById(self: *const Window, id: u64) ?usize {
+    for (self.tabs.items, 0..) |tab, index| {
+        if (tab.id == id) return index;
+    }
+    return null;
+}
+
 fn tabBarVisible(self: *const Window, count: usize) bool {
     if (self.is_quick_terminal and count <= 1) return false;
     return switch (self.app.config.@"window-show-tab-bar") {
@@ -442,7 +482,8 @@ fn addTab(
     const surface = try Surface.create(self, self.contentRect(count + 1), context, parent);
     defer surface.unref();
     const tree = try SplitView.Tree.init(alloc, surface);
-    self.tabs.insertAssumeCapacity(index, .{ .tree = tree, .focused = surface });
+    const id = self.allocTabId();
+    self.tabs.insertAssumeCapacity(index, .{ .id = id, .tree = tree, .focused = surface });
     self.activate(index, prev);
     return surface;
 }
@@ -466,6 +507,9 @@ fn activate(self: *Window, index: usize, prev: ?*Surface) void {
     const focus = self.shouldFocus(prev);
     if (index != self.active) self.cancelDrag();
     self.active = index;
+    self.tab_mru.activate(self.app.core_app.alloc, self.tabs.items[index].id) catch |err| {
+        log.warn("failed to update tab history err={}", .{err});
+    };
     self.syncOverlaysOnTabChange();
     self.layout();
     if (focus) self.focusActive();
@@ -507,6 +551,11 @@ pub fn gotoTab(self: *Window, tab: apprt.action.GotoTab) bool {
         .previous => if (current > 0) current - 1 else total - 1,
         .next => if (current < total - 1) current + 1 else 0,
         .last => total - 1,
+        .last_active => last: {
+            const current_id = self.tabs.items[current].id;
+            const id = self.tab_mru.previous(current_id) orelse return false;
+            break :last self.tabIndexById(id) orelse return false;
+        },
         _ => n: {
             const n = std.math.cast(usize, @backingInt(tab)) orelse return false;
             if (n == 0) return false;
@@ -666,6 +715,7 @@ pub fn transferTab(self: *Window, index: usize, target: *Window, at: usize) bool
     self.cancelDrag();
     target.cancelDrag();
     const tab = self.tabs.orderedRemove(index);
+    self.tab_mru.remove(tab.id);
 
     var tree = tab.tree;
     var it = tree.iterator();
@@ -675,6 +725,7 @@ pub fn transferTab(self: *Window, index: usize, target: *Window, at: usize) bool
     const prev = target.activeSurface();
     const pos = @min(at, target.tabs.items.len);
     var moved = tab;
+    moved.id = target.allocTabId();
     moved.needs_hide = true;
     target.tabs.insertAssumeCapacity(pos, moved);
     target.activate(pos, prev);
@@ -790,6 +841,7 @@ pub fn closeTabs(self: *Window, surface: *Surface, mode: apprt.action.CloseTabMo
         }
         const orig_idx = i + saved_list.items.len;
         const tab = self.tabs.orderedRemove(i);
+        self.tab_mru.remove(tab.id);
         if (i < self.active) {
             self.active -= 1;
         } else if (i == self.active) {
@@ -833,6 +885,7 @@ fn removeTab(self: *Window, index: usize) void {
             self.app.undo_history.recordCloseWindow(self);
         }
         if (self.tabs.pop()) |tab| {
+            self.tab_mru.remove(tab.id);
             self.active = 0;
             self.split_view.clear();
             self.destroyTab(tab);
@@ -843,6 +896,7 @@ fn removeTab(self: *Window, index: usize) void {
 
     const was_active = self.activeSurface();
     const tab = self.tabs.orderedRemove(index);
+    self.tab_mru.remove(tab.id);
     const remaining = self.tabs.items.len;
 
     if (index < self.active) {
@@ -1995,6 +2049,7 @@ pub fn wndProc(
             self.tab_overview.deinit(app.core_app.alloc);
             if (self.title_override) |v| app.core_app.alloc.free(v);
             self.tabs.deinit(app.core_app.alloc);
+            self.tab_mru.deinit(app.core_app.alloc);
             self.split_view.deinit(app.core_app.alloc);
             app.quick_terminal.onWindowDestroyed(app, self);
             app.removeWindow(self);

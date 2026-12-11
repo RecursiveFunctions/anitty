@@ -770,6 +770,12 @@ fn actionCommands(action: Action.Key) []const Command {
         .last_tab,
         => comptime &.{},
 
+        .last_active_tab => comptime &.{.{
+            .action = .last_active_tab,
+            .title = i18n.N_("Switch to Last Active Tab"),
+            .description = i18n.N_("Switch to the most recently active tab."),
+        }},
+
         // No commands for obvious reasons
         .ignore,
         .unbind,

@@ -418,11 +418,11 @@ fn applyCloseTabs(
         var it = saved.tree.iterator();
         while (it.next()) |node| node.view.attachToWindow(target_win);
         const insert_at = @min(saved.index, target_win.tabs.items.len);
-        target_win.tabs.insertAssumeCapacity(insert_at, .{
-            .tree = saved.tree,
-            .focused = saved.focused,
-            .title_override = saved.title_override,
-        });
+        target_win.tabs.insertAssumeCapacity(insert_at, target_win.makeRestoredTab(
+            saved.tree,
+            saved.focused,
+            saved.title_override,
+        ));
         surfaces[i] = saved.focused;
         saved.tree = .empty;
         saved.title_override = null;
@@ -470,6 +470,7 @@ fn applyReopenTabs(
         if (win.tabs.items.len <= 1) break;
         const orig_idx = idx + saved_list.items.len;
         const tab = win.tabs.orderedRemove(idx);
+        win.forgetTabId(tab.id);
         var it = tab.tree.iterator();
         while (it.next()) |node| node.view.detachFromWindow();
         if (idx < win.active) {

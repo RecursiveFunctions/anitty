@@ -2328,6 +2328,18 @@ keybind: Keybinds = .{},
 /// Available since: 1.5.0
 @"window-close-tab-focus": WindowCloseTabFocus = .right,
 
+/// Where the Windows tab bar is placed.
+///
+/// Valid values are `top`, `left`, and `right`. Left and right use a
+/// vertical tab sidebar while top keeps the traditional horizontal bar.
+///
+/// This option is currently supported by the Windows runtime only.
+@"windows-tabs-location": WindowsTabsLocation = .top,
+
+/// Width of the vertical Windows tab sidebar in logical pixels. Values are
+/// clamped to 140 through 480 when applied.
+@"windows-vertical-tabs-width": u16 = 220,
+
 /// Whether to show the tab bar.
 ///
 /// Valid values:
@@ -9703,6 +9715,13 @@ pub const WindowNewTabPosition = enum {
 pub const WindowCloseTabFocus = enum {
     right,
     left,
+};
+
+/// See windows-tabs-location
+pub const WindowsTabsLocation = enum {
+    top,
+    left,
+    right,
 };
 
 /// See macos-dock-drop-behavior

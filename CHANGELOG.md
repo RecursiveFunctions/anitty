@@ -9,6 +9,9 @@ Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds 
 
 ### Added
 
+- **Vertical tabs on Windows**: Set `windows-tabs-location = left` or `right` for a native tab sidebar. `windows-vertical-tabs-width` controls its width; long lists scroll with the mouse wheel and keep the active tab visible.
+- **Last active tab**: The `last_active_tab` action switches to the previously active tab and toggles between the two most recent tabs when repeated.
+- **Copy URL context action**: Right-click a detected URL or OSC 8 hyperlink and choose Copy URL without holding a link modifier.
 - **Split focus click-through (`split-focus-click-through`)**: Clicking an inactive split pane focuses it without sending that first click into the terminal by default; set to `true` to focus and click/select in one gesture.
 - **Quick terminal CLI on Windows**: `anitty +toggle-quick-terminal` (with `--class` and `--help`) now toggles the quick terminal in a running Windows instance.
 - **Updated color schemes**: Synced bundled iTerm2 themes to the Nov 23 release.

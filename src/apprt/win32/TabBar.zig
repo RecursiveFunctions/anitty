@@ -47,6 +47,7 @@ tracking: bool = false,
 drag: ?Drag = null,
 drop_hint: ?usize = null,
 overlay: bool = false,
+scroll_row: usize = 0,
 
 const Drag = struct {
     surface: *Surface,
@@ -56,6 +57,7 @@ const Drag = struct {
     start_y: i32,
     grab: i32,
     x: i32,
+    y: i32,
     moving: bool = false,
     took_focus: bool = false,
     float: ?Float = null,
@@ -197,6 +199,38 @@ pub fn height(self: *const TabBar) i32 {
     return c.scaleDpi(bar_height, c.GetDpiForWindow(hwnd));
 }
 
+pub fn ensureActiveVisible(self: *TabBar) void {
+    var layout = Layout.init(self) orelse return;
+    if (layout.orientation != .vertical) {
+        self.scroll_row = 0;
+        return;
+    }
+    const active = self.window().active;
+    const rows = layout.visibleRows();
+    const tab_rows = @max(1, rows - 1);
+    if (active < self.scroll_row) {
+        self.scroll_row = active;
+    } else if (active >= self.scroll_row + tab_rows) {
+        self.scroll_row = active + 1 - tab_rows;
+    }
+    layout.scroll_row = self.scroll_row;
+    self.scroll_row = @min(self.scroll_row, layout.maxScrollRow());
+    self.invalidate();
+}
+
+fn scrollVertical(self: *TabBar, delta: i16) bool {
+    var layout = Layout.init(self) orelse return false;
+    if (layout.orientation != .vertical) return false;
+    const old = self.scroll_row;
+    if (delta > 0) {
+        self.scroll_row -|= 1;
+    } else if (delta < 0) {
+        self.scroll_row = @min(self.scroll_row + 1, layout.maxScrollRow());
+    }
+    if (old != self.scroll_row) self.invalidate();
+    return true;
+}
+
 pub fn invalidate(self: *TabBar) void {
     if (self.hwnd) |hwnd| _ = c.InvalidateRect(hwnd, null, .FALSE);
 }
@@ -219,27 +253,79 @@ pub fn updateFont(self: *TabBar) void {
 }
 
 const Layout = struct {
-    tab_width: i32,
+    orientation: Orientation,
+    tab_extent: i32,
     count: usize,
+    width: i32,
     height: i32,
     dpi: c.UINT,
+    scroll_row: usize,
+
+    const Orientation = enum { horizontal, vertical };
+
+    fn forRect(
+        orientation: Orientation,
+        rect: c.RECT,
+        count: usize,
+        dpi: c.UINT,
+        scroll_row: usize,
+    ) Layout {
+        const width_px = rect.right - rect.left;
+        const height_px = rect.bottom - rect.top;
+        const avail = switch (orientation) {
+            .horizontal => @max(0, width_px - height_px),
+            .vertical => @max(0, height_px - width_px),
+        };
+        const n: i32 = @intCast(@max(count, 1));
+        const extent = switch (orientation) {
+            .horizontal => std.math.clamp(
+                @divTrunc(avail, n),
+                c.scaleDpi(min_tab_width, dpi),
+                c.scaleDpi(max_tab_width, dpi),
+            ),
+            .vertical => c.scaleDpi(bar_height, dpi),
+        };
+        return .{
+            .orientation = orientation,
+            .tab_extent = extent,
+            .count = count,
+            .width = width_px,
+            .height = height_px,
+            .dpi = dpi,
+            .scroll_row = if (orientation == .vertical) scroll_row else 0,
+        };
+    }
 
     fn init(bar: *TabBar) ?Layout {
         const hwnd = bar.hwnd orelse return null;
         var rect: c.RECT = .{};
         _ = c.GetClientRect(hwnd, &rect);
-        const dpi = c.GetDpiForWindow(hwnd);
-        const h = rect.bottom - rect.top;
-        const count = bar.window().tabs.items.len;
-        const avail = @max(0, rect.right - rect.left - h);
-        const n: i32 = @intCast(@max(count, 1));
-        const w = std.math.clamp(@divTrunc(avail, n), c.scaleDpi(min_tab_width, dpi), c.scaleDpi(max_tab_width, dpi));
-        return .{ .tab_width = w, .count = count, .height = h, .dpi = dpi };
+        const location = bar.window().app.config.@"windows-tabs-location";
+        return forRect(
+            if (location == .top) .horizontal else .vertical,
+            rect,
+            bar.window().tabs.items.len,
+            c.GetDpiForWindow(hwnd),
+            bar.scroll_row,
+        );
+    }
+
+    fn visibleRows(self: Layout) usize {
+        if (self.orientation == .horizontal) return self.count;
+        return @intCast(@max(1, @divTrunc(self.height, @max(1, self.tab_extent))));
+    }
+
+    fn maxScrollRow(self: Layout) usize {
+        return self.count + 1 -| self.visibleRows();
     }
 
     fn tab(self: Layout, i: usize) c.RECT {
-        const left = self.tab_width * @as(i32, @intCast(i));
-        return .{ .left = left, .top = 0, .right = left + self.tab_width, .bottom = self.height };
+        const visual_index = @as(i32, @intCast(i)) - @as(i32, @intCast(self.scroll_row));
+        const pos = self.tab_extent * visual_index;
+        return switch (self.orientation) {
+            .horizontal => .{ .left = pos, .top = 0, .right = pos + self.tab_extent, .bottom = self.height },
+            .vertical => .{ .left = 0, .top = pos, .right = self.width, .bottom = pos + self.tab_extent },
+        };
     }
 
     fn close(self: Layout, i: usize) c.RECT {
@@ -249,25 +335,87 @@ const Layout = struct {
     fn closeIn(self: Layout, t: c.RECT) c.RECT {
         const size = c.scaleDpi(close_size, self.dpi);
         const right = t.right - c.scaleDpi(tab_padding, self.dpi) + @divTrunc(size - c.scaleDpi(glyph_size, self.dpi), 2);
-        const top = @divTrunc(self.height - size, 2);
+        const top = t.top + @divTrunc((t.bottom - t.top) - size, 2);
         return .{ .left = right - size, .top = top, .right = right, .bottom = top + size };
     }
 
     fn new(self: Layout) c.RECT {
-        const left = self.tab_width * @as(i32, @intCast(self.count));
-        return .{ .left = left, .top = 0, .right = left + self.height, .bottom = self.height };
+        const natural_index = @as(i32, @intCast(self.count)) - @as(i32, @intCast(self.scroll_row));
+        const visible_index = if (self.orientation == .vertical)
+            @min(natural_index, @as(i32, @intCast(self.visibleRows() - 1)))
+        else
+            natural_index;
+        const pos = self.tab_extent * visible_index;
+        return switch (self.orientation) {
+            .horizontal => .{ .left = pos, .top = 0, .right = pos + self.height, .bottom = self.height },
+            .vertical => .{ .left = 0, .top = pos, .right = self.width, .bottom = pos + self.tab_extent },
+        };
+    }
+
+    fn tabVisible(self: Layout, i: usize) bool {
+        const r = self.tab(i);
+        if (r.bottom <= 0 or r.top >= self.height) return false;
+        if (self.orientation == .vertical and self.count + 1 > self.visibleRows()) {
+            return r.bottom <= self.new().top;
+        }
+        return true;
     }
 
     fn hit(self: Layout, x: i32, y: i32) ?Hit {
         if (c.rectContains(self.new(), x, y)) return .new;
         for (0..self.count) |i| {
-            if (!c.rectContains(self.tab(i), x, y)) continue;
+            if (!self.tabVisible(i)) continue;
+            const r = self.tab(i);
+            if (!c.rectContains(r, x, y)) continue;
             if (c.rectContains(self.close(i), x, y)) return .{ .close = i };
             return .{ .tab = i };
         }
         return null;
     }
 };
+
+test "vertical tab layout stacks rows" {
+    const layout = Layout.forRect(
+        .vertical,
+        .{ .left = 0, .top = 0, .right = 220, .bottom = 500 },
+        3,
+        96,
+        0,
+    );
+    try std.testing.expectEqual(c.RECT{
+        .left = 0,
+        .top = 32,
+        .right = 220,
+        .bottom = 64,
+    }, layout.tab(1));
+    try std.testing.expectEqual(Hit{ .tab = 1 }, layout.hit(20, 40).?);
+    try std.testing.expectEqual(Hit.new, layout.hit(20, 110).?);
+}
+
+test "vertical tab layout scrolls rows" {
+    const layout = Layout.forRect(
+        .vertical,
+        .{ .left = 0, .top = 0, .right = 220, .bottom = 96 },
+        6,
+        96,
+        2,
+    );
+    try std.testing.expectEqual(@as(usize, 3), layout.visibleRows());
+    try std.testing.expectEqual(@as(usize, 4), layout.maxScrollRow());
+    try std.testing.expectEqual(c.RECT{
+        .left = 0,
+        .top = 0,
+        .right = 220,
+        .bottom = 32,
+    }, layout.tab(2));
+    try std.testing.expectEqual(Hit{ .tab = 2 }, layout.hit(20, 10).?);
+    try std.testing.expectEqual(c.RECT{
+        .left = 0,
+        .top = 64,
+        .right = 220,
+        .bottom = 96,
+    }, layout.new());
+}
 
 fn hitEql(a: ?Hit, b: ?Hit) bool {
     const x = a orelse return b == null;
@@ -332,8 +480,10 @@ fn draw(self: *TabBar, hdc: c.HDC, rect: c.RECT) void {
 
     const dragged = self.draggedIndex();
     for (0..layout.count) |i| {
-        if (dragged) |d| if (d == i) continue;
-        self.drawTab(hdc, palette, layout, i, layout.tab(i));
+        if (dragged != null and dragged.? == i) continue;
+        const r = layout.tab(i);
+        if (!layout.tabVisible(i)) continue;
+        self.drawTab(hdc, palette, layout, i, r);
     }
 
     const new = layout.new();
@@ -342,21 +492,33 @@ fn draw(self: *TabBar, hdc: c.HDC, rect: c.RECT) void {
     c.drawCrossGlyph(hdc, new, if (new_hovered) palette.text else palette.text_inactive, c.scaleDpi(10, layout.dpi), true);
 
     if (self.drop_hint) |i| {
-        const x = std.math.clamp(layout.tab_width * @as(i32, @intCast(i)), 1, @max(1, rect.right - 2));
+        const pos = layout.tab_extent * @as(i32, @intCast(i));
         const half = @max(1, c.scaleDpi(1, layout.dpi));
-        const inset = @divTrunc(layout.height, 6);
-        c.fillRectColor(hdc, .{ .left = x - half, .top = inset, .right = x + half, .bottom = layout.height - inset }, palette.text);
+        switch (layout.orientation) {
+            .horizontal => {
+                const x = std.math.clamp(pos, 1, @max(1, rect.right - 2));
+                const inset = @divTrunc(layout.height, 6);
+                c.fillRectColor(hdc, .{ .left = x - half, .top = inset, .right = x + half, .bottom = layout.height - inset }, palette.text);
+            },
+            .vertical => {
+                const y = std.math.clamp(pos, 1, @max(1, rect.bottom - 2));
+                const inset = @divTrunc(layout.width, 12);
+                c.fillRectColor(hdc, .{ .left = inset, .top = y - half, .right = layout.width - inset, .bottom = y + half }, palette.text);
+            },
+        }
     }
 
     if (dragged) |i| {
         const d = self.drag.?;
-        const left = dragLeft(layout, d.x - d.grab);
-        self.drawTab(hdc, palette, layout, i, .{
-            .left = left,
-            .top = 0,
-            .right = left + layout.tab_width,
-            .bottom = layout.height,
+        const pos = dragPos(layout, switch (layout.orientation) {
+            .horizontal => d.x - d.grab,
+            .vertical => d.y - d.grab,
         });
+        const r: c.RECT = switch (layout.orientation) {
+            .horizontal => .{ .left = pos, .top = 0, .right = pos + layout.tab_extent, .bottom = layout.height },
+            .vertical => .{ .left = 0, .top = pos, .right = layout.width, .bottom = pos + layout.tab_extent },
+        };
+        self.drawTab(hdc, palette, layout, i, r);
     }
 }
 
@@ -373,8 +535,16 @@ fn drawTab(self: *TabBar, hdc: c.HDC, palette: Palette, layout: Layout, i: usize
         c.fillRectColor(hdc, r, palette.hover);
     }
     if (!active and i + 1 != win.active) {
-        const inset = @divTrunc(layout.height, 4);
-        c.drawLine(hdc, palette.separator, 1, r.right - 1, r.top + inset, r.right - 1, r.bottom - inset);
+        switch (layout.orientation) {
+            .horizontal => {
+                const inset = @divTrunc(layout.height, 4);
+                c.drawLine(hdc, palette.separator, 1, r.right - 1, r.top + inset, r.right - 1, r.bottom - inset);
+            },
+            .vertical => {
+                const inset = @divTrunc(layout.width, 12);
+                c.drawLine(hdc, palette.separator, 1, r.left + inset, r.bottom - 1, r.right - inset, r.bottom - 1);
+            },
+        }
     }
 
     const close = layout.closeIn(r);
@@ -482,9 +652,9 @@ fn hitAt(self: *TabBar, lparam: c.LPARAM) ?Hit {
     return layout.hit(c.xFromLparam(lparam), c.yFromLparam(lparam));
 }
 
-fn dragLeft(layout: Layout, left: i32) i32 {
+fn dragPos(layout: Layout, pos: i32) i32 {
     const n: i32 = @intCast(@max(layout.count, 1) - 1);
-    return std.math.clamp(left, 0, layout.tab_width * n);
+    return std.math.clamp(pos, 0, layout.tab_extent * n);
 }
 
 fn dragIndex(self: *TabBar, d: Drag) ?usize {
@@ -510,8 +680,12 @@ fn beginDrag(self: *TabBar, hwnd: c.HWND, index: usize, x: i32, y: i32) void {
         .count = layout.count,
         .start_x = x,
         .start_y = y,
-        .grab = x - layout.tab(index).left,
+        .grab = switch (layout.orientation) {
+            .horizontal => x - layout.tab(index).left,
+            .vertical => y - layout.tab(index).top,
+        },
         .x = x,
+        .y = y,
     };
     _ = c.SetCapture(hwnd);
 }
@@ -526,6 +700,7 @@ fn dragTo(self: *TabBar, hwnd: c.HWND, lparam: c.LPARAM) void {
     const index = self.dragIndex(d.*) orelse return self.endDrag(false);
     const layout = Layout.init(self) orelse return;
     d.x = x;
+    d.y = y;
     if (!d.moving) {
         if (@abs(x - d.start_x) < c.GetSystemMetrics(c.SM_CXDRAG) and
             @abs(y - d.start_y) < c.GetSystemMetrics(c.SM_CYDRAG)) return;
@@ -537,9 +712,13 @@ fn dragTo(self: *TabBar, hwnd: c.HWND, lparam: c.LPARAM) void {
         }
     }
     if (self.leftBar(hwnd, pt)) return self.detach(index, pt);
-    const left = dragLeft(layout, x - d.grab);
-    const w = @max(layout.tab_width, 1);
-    const target: usize = @intCast(@divTrunc(left + @divTrunc(w, 2), w));
+    const axis = switch (layout.orientation) {
+        .horizontal => x,
+        .vertical => y,
+    };
+    const pos = dragPos(layout, axis - d.grab);
+    const extent = @max(layout.tab_extent, 1);
+    const target: usize = @intCast(@divTrunc(pos + @divTrunc(extent, 2), extent));
     if (target != index) {
         const delta = @as(isize, @intCast(target)) - @as(isize, @intCast(index));
         _ = self.window().moveTab(d.surface, delta);
@@ -679,7 +858,7 @@ pub fn dropIndex(self: *TabBar, pt: c.POINT) ?usize {
         if (pt.x < r.left or pt.x >= r.right) return null;
         if (pt.y < r.top - h or pt.y >= r.bottom + @divTrunc(h, 2)) return null;
         const layout = Layout.init(self) orelse return null;
-        const w = @max(layout.tab_width, 1);
+        const w = @max(layout.tab_extent, 1);
         const slot: usize = @intCast(@divTrunc(@max(0, pt.x - r.left) + @divTrunc(w, 2), w));
         return @min(slot, count);
     };
@@ -1062,6 +1241,7 @@ pub fn wndProc(
             self.endDrag(false);
             self.cancelRename(false);
             const delta: i16 = @bitCast(c.hiword(@bitCast(wparam)));
+            if (self.scrollVertical(delta)) return 0;
             if (delta > 0) {
                 _ = self.window().gotoTab(.previous);
             } else if (delta < 0) {

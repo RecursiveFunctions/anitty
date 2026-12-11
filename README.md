@@ -78,6 +78,17 @@ Anitty reads `%APPDATA%\ghostty\config.ghostty` (or `%APPDATA%\ghostty\config`) 
 - `ctrl+shift+,` — reload config
 - Full option reference: [ghostty.org/docs/config](https://ghostty.org/docs/config)
 
+Windows-only tab layout options:
+
+```ini
+# top (default), left, or right
+windows-tabs-location = left
+# Sidebar width in logical pixels, clamped to 140–480
+windows-vertical-tabs-width = 220
+```
+
+Vertical tab sidebars support close/new-tab controls, drag reordering, wheel scrolling, and automatically keep the active tab visible.
+
 If `command` is not set, Anitty starts the first shell it finds:
 1. `pwsh.exe` (PowerShell 7)
 2. `powershell.exe` (Windows PowerShell 5.1)

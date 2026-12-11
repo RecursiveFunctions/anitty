@@ -442,6 +442,45 @@ fn tabIndexById(self: *const Window, id: u64) ?usize {
     return null;
 }
 
+const TabBarInsets = struct {
+    left: i32 = 0,
+    top: i32 = 0,
+    right: i32 = 0,
+};
+
+fn tabBarInsetsFor(
+    visible: bool,
+    location: configpkg.Config.WindowsTabsLocation,
+    horizontal_height: i32,
+    vertical_width: i32,
+) TabBarInsets {
+    if (!visible) return .{};
+    return switch (location) {
+        .top => .{ .top = horizontal_height },
+        .left => .{ .left = vertical_width },
+        .right => .{ .right = vertical_width },
+    };
+}
+
+test "Windows tab bar insets follow location" {
+    try std.testing.expectEqualDeep(
+        TabBarInsets{ .top = 32 },
+        tabBarInsetsFor(true, .top, 32, 220),
+    );
+    try std.testing.expectEqualDeep(
+        TabBarInsets{ .left = 220 },
+        tabBarInsetsFor(true, .left, 32, 220),
+    );
+    try std.testing.expectEqualDeep(
+        TabBarInsets{ .right = 220 },
+        tabBarInsetsFor(true, .right, 32, 220),
+    );
+    try std.testing.expectEqualDeep(
+        TabBarInsets{},
+        tabBarInsetsFor(false, .left, 32, 220),
+    );
+}
+
 fn tabBarVisible(self: *const Window, count: usize) bool {
     if (self.is_quick_terminal and count <= 1) return false;
     return switch (self.app.config.@"window-show-tab-bar") {
@@ -451,11 +490,29 @@ fn tabBarVisible(self: *const Window, count: usize) bool {
     };
 }
 
+fn tabBarInsets(self: *const Window, count: usize) TabBarInsets {
+    const hwnd = self.hwnd orelse return .{};
+    const dpi = c.GetDpiForWindow(hwnd);
+    const vertical_width = c.scaleDpi(
+        std.math.clamp(self.app.config.@"windows-vertical-tabs-width", 140, 480),
+        dpi,
+    );
+    return tabBarInsetsFor(
+        self.tabBarVisible(count),
+        self.app.config.@"windows-tabs-location",
+        self.tab_bar.height(),
+        vertical_width,
+    );
+}
+
 pub fn contentRect(self: *const Window, count: usize) c.RECT {
     var rect: c.RECT = .{};
     const hwnd = self.hwnd orelse return rect;
     _ = c.GetClientRect(hwnd, &rect);
-    if (self.tabBarVisible(count)) rect.top = @min(rect.bottom, rect.top + self.tab_bar.height());
+    const insets = self.tabBarInsets(count);
+    rect.left = @min(rect.right, rect.left + insets.left);
+    rect.top = @min(rect.bottom, rect.top + insets.top);
+    rect.right = @max(rect.left, rect.right - insets.right);
     return rect;
 }
 
@@ -507,6 +564,7 @@ fn activate(self: *Window, index: usize, prev: ?*Surface) void {
     const focus = self.shouldFocus(prev);
     if (index != self.active) self.cancelDrag();
     self.active = index;
+    self.tab_bar.ensureActiveVisible();
     self.tab_mru.activate(self.app.core_app.alloc, self.tabs.items[index].id) catch |err| {
         log.warn("failed to update tab history err={}", .{err});
     };
@@ -1619,10 +1677,18 @@ fn layout(self: *Window) void {
     var client: c.RECT = .{};
     _ = c.GetClientRect(hwnd, &client);
     const content = self.contentRect(self.tabs.items.len);
+    const insets = self.tabBarInsets(self.tabs.items.len);
     const w = client.right - client.left;
+    const h = client.bottom - client.top;
     if (self.tab_bar.hwnd) |bar| {
-        if (content.top > client.top) {
-            _ = c.MoveWindow(bar, 0, 0, w, content.top - client.top, .TRUE);
+        if (insets.top > 0) {
+            _ = c.MoveWindow(bar, 0, 0, w, insets.top, .TRUE);
+            if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
+        } else if (insets.left > 0) {
+            _ = c.MoveWindow(bar, 0, 0, insets.left, h, .TRUE);
+            if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
+        } else if (insets.right > 0) {
+            _ = c.MoveWindow(bar, w - insets.right, 0, insets.right, h, .TRUE);
             if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
         } else if (c.IsWindowVisible(bar).toBool()) {
             _ = c.ShowWindow(bar, c.SW_HIDE);

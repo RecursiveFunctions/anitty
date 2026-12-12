@@ -1015,24 +1015,20 @@ fn isOpenGLError(err: anyerror) bool {
 /// launching Anitty without a console do not experience a silent exit.
 pub fn showStartupError(err: anyerror) void {
     const caption = L("Anitty failed to start");
-    if (isOpenGLError(err)) {
-        const msg = L(
-            "Anitty requires OpenGL 4.3, which is not supported by your graphics driver, " ++
-                "and the bundled Mesa3D fallback (bin\\mesa\\opengl32.dll) could not be loaded.\r\n\r\n" ++
-                "Reinstall using the official Anitty Windows release (which includes the Mesa3D fallback " ++
-                "for VMs and Remote Desktop), update your GPU driver, or install the Microsoft " ++
-                "OpenCL and OpenGL Compatibility Pack.",
-        );
-        _ = c.MessageBoxW(null, msg, caption, c.MB_OK | c.MB_ICONERROR);
-        return;
-    }
 
     var utf8_buf: [512]u8 = undefined;
-    const text = std.fmt.bufPrint(
-        &utf8_buf,
-        "Anitty could not initialize ({s}).\r\n\r\nRun `anitty.exe 2> anitty.log` from a terminal to inspect the full diagnostic log.",
-        .{@errorName(err)},
-    ) catch "Anitty could not initialize.";
+    const text: []const u8 = if (isOpenGLError(err))
+        "Anitty requires OpenGL 4.3, which is not supported by your graphics driver, " ++
+            "and the bundled Mesa3D fallback (bin\\mesa\\opengl32.dll) could not be loaded.\r\n\r\n" ++
+            "Reinstall using the official Anitty Windows release (which includes the Mesa3D fallback " ++
+            "for VMs and Remote Desktop), update your GPU driver, or install the Microsoft " ++
+            "OpenCL and OpenGL Compatibility Pack."
+    else
+        std.fmt.bufPrint(
+            &utf8_buf,
+            "Anitty could not initialize ({s}).\r\n\r\nRun `anitty.exe 2> anitty.log` from a terminal to inspect the full diagnostic log.",
+            .{@errorName(err)},
+        ) catch "Anitty could not initialize.";
 
     var wide_buf: [512]u16 = undefined;
     const wide_len = std.unicode.utf8ToUtf16Le(wide_buf[0 .. wide_buf.len - 1], text) catch {

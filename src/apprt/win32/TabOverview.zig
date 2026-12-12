@@ -82,7 +82,8 @@ edit_hwnd: ?c.HWND = null,
 orig_edit_proc: ?c.WNDPROC = null,
 font: ?c.HFONT = null,
 bold_font: ?c.HFONT = null,
-edit_brush: ?c.HBRUSH = null,
+edit_brush: c.BrushCache = .{},
+backbuffer: c.Backbuffer = .{},
 visible: bool = false,
 suppress_change: bool = false,
 filtered: std.ArrayList(usize) = .empty,
@@ -136,12 +137,12 @@ pub fn create(self: *TabOverview, parent: c.HWND, instance: ?c.HINSTANCE) !void 
 pub fn deinit(self: *TabOverview, alloc: Allocator) void {
     self.filtered.deinit(alloc);
     self.filtered = .empty;
+    self.backbuffer.release();
     if (self.font) |f| _ = c.DeleteObject(f);
     if (self.bold_font) |f| _ = c.DeleteObject(f);
-    if (self.edit_brush) |b| _ = c.DeleteObject(b);
+    self.edit_brush.deinit();
     self.font = null;
     self.bold_font = null;
-    self.edit_brush = null;
 }
 
 pub fn updateFont(self: *TabOverview) void {
@@ -210,6 +211,7 @@ pub fn show(self: *TabOverview) bool {
 pub fn hide(self: *TabOverview) void {
     if (!self.visible) return;
     self.visible = false;
+    self.backbuffer.release();
     if (self.hwnd) |hwnd| _ = c.ShowWindow(hwnd, c.SW_HIDE);
     const win = self.window();
     if (win.activeSurface()) |s| {
@@ -354,17 +356,9 @@ fn paint(self: *TabOverview, hwnd: c.HWND) void {
     const h = rect.bottom - rect.top;
     if (w <= 0 or h <= 0) return;
 
-    const mem = c.CreateCompatibleDC(hdc) orelse return;
-    defer _ = c.DeleteDC(mem);
-    const bmp = c.CreateCompatibleBitmap(hdc, w, h) orelse return;
-    defer _ = c.DeleteObject(bmp);
-    const old_bmp = c.SelectObject(mem, bmp);
-    defer if (old_bmp) |o| {
-        _ = c.SelectObject(mem, o);
-    };
+    const mem = self.backbuffer.acquire(hdc, w, h) orelse return;
 
     const win = self.window();
-    const alloc = win.app.core_app.alloc;
     const palette = win.palette();
     const dpi = c.GetDpiForWindow(hwnd);
     const tbh = c.scaleDpi(top_bar_height, dpi);
@@ -375,21 +369,21 @@ fn paint(self: *TabOverview, hwnd: c.HWND) void {
 
     _ = c.SetBkMode(mem, c.TRANSPARENT);
 
+    const orig_font = if (self.font) |f| c.SelectObject(mem, f) else null;
+    defer if (orig_font) |o| {
+        _ = c.SelectObject(mem, o);
+    };
+
     const new_r = newTabButtonRect(hwnd);
     const new_hov = if (self.hover) |hv| hv == .new_tab else false;
     c.fillRectColor(mem, new_r, if (new_hov) palette.hover else palette.active);
     c.drawRectBorder(mem, new_r, palette.separator);
-    {
-        const old_f = if (self.font) |f| c.SelectObject(mem, f) else null;
-        defer if (old_f) |o| {
-            _ = c.SelectObject(mem, o);
-        };
-        _ = c.SetTextColor(mem, palette.text);
-        var nr = new_r;
-        const label = L("+ New Tab");
-        _ = c.DrawTextW(mem, label.ptr, @intCast(label.len), &nr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_CENTER | c.DT_NOPREFIX);
-    }
+    _ = c.SetTextColor(mem, palette.text);
+    var nr = new_r;
+    const label = L("+ New Tab");
+    _ = c.DrawTextW(mem, label.ptr, @intCast(label.len), &nr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_CENTER | c.DT_NOPREFIX);
 
+    const title_font = self.bold_font orelse self.font;
     const gm = GridMetrics.compute(w, tbh, dpi);
     for (self.filtered.items, 0..) |tab_idx, slot| {
         if (tab_idx >= win.tabs.items.len) continue;
@@ -415,71 +409,53 @@ fn paint(self: *TabOverview, hwnd: c.HWND) void {
         if (close_hov) c.fillRectColor(mem, close_r, palette.separator);
         c.drawCrossGlyph(mem, close_r, if (close_hov) palette.text else palette.text_inactive, c.scaleDpi(8, dpi), false);
 
-        const title_font = self.bold_font orelse self.font;
-        {
-            const old_f = if (title_font) |f| c.SelectObject(mem, f) else null;
-            defer if (old_f) |o| {
-                _ = c.SelectObject(mem, o);
+        if (title_font) |f| _ = c.SelectObject(mem, f);
+        _ = c.SetTextColor(mem, palette.text);
+        const raw_title = win.tabTitle(tab_idx);
+        var header_buf: [512]u8 = undefined;
+        const header_txt = std.fmt.bufPrint(&header_buf, "#{d}  {s}", .{
+            tab_idx + 1,
+            c.utf8SafePrefix(raw_title, header_buf.len - 24),
+        }) catch raw_title;
+        var tr: c.RECT = .{
+            .left = cr.left + pad,
+            .top = cr.top + c.scaleDpi(10, dpi),
+            .right = close_r.left - c.scaleDpi(6, dpi),
+            .bottom = cr.top + c.scaleDpi(36, dpi),
+        };
+        c.drawUtf8Text(mem, header_txt, &tr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
+
+        if (self.font) |f| _ = c.SelectObject(mem, f);
+        _ = c.SetTextColor(mem, palette.text_inactive);
+        const tab = win.tabs.items[tab_idx];
+        const pwd = tab.focused.getPwd() orelse "";
+        if (pwd.len > 0) {
+            var pr: c.RECT = .{
+                .left = cr.left + pad,
+                .top = cr.top + c.scaleDpi(42, dpi),
+                .right = cr.right - pad,
+                .bottom = cr.top + c.scaleDpi(68, dpi),
             };
-            _ = c.SetTextColor(mem, palette.text);
-            const raw_title = win.tabTitle(tab_idx);
-            if (std.fmt.allocPrint(alloc, "#{d}  {s}", .{ tab_idx + 1, raw_title })) |header_txt| {
-                defer alloc.free(header_txt);
-                if (std.unicode.utf8ToUtf16LeAlloc(alloc, header_txt)) |wide| {
-                    defer alloc.free(wide);
-                    var tr: c.RECT = .{
-                        .left = cr.left + pad,
-                        .top = cr.top + c.scaleDpi(10, dpi),
-                        .right = close_r.left - c.scaleDpi(6, dpi),
-                        .bottom = cr.top + c.scaleDpi(36, dpi),
-                    };
-                    _ = c.DrawTextW(mem, wide.ptr, @intCast(wide.len), &tr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
-                } else |_| {}
-            } else |_| {}
+            c.drawUtf8Text(mem, pwd, &pr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
         }
 
-        {
-            const old_f = if (self.font) |f| c.SelectObject(mem, f) else null;
-            defer if (old_f) |o| {
-                _ = c.SelectObject(mem, o);
-            };
-            _ = c.SetTextColor(mem, palette.text_inactive);
-            const tab = win.tabs.items[tab_idx];
-            const pwd = tab.focused.getPwd() orelse "";
-            if (pwd.len > 0) {
-                if (std.unicode.utf8ToUtf16LeAlloc(alloc, pwd)) |wide_pwd| {
-                    defer alloc.free(wide_pwd);
-                    var pr: c.RECT = .{
-                        .left = cr.left + pad,
-                        .top = cr.top + c.scaleDpi(42, dpi),
-                        .right = cr.right - pad,
-                        .bottom = cr.top + c.scaleDpi(68, dpi),
-                    };
-                    _ = c.DrawTextW(mem, wide_pwd.ptr, @intCast(wide_pwd.len), &pr, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
-                } else |_| {}
-            }
-
-            var leaves: usize = 0;
-            var it = tab.tree.iterator();
-            while (it.next()) |_| leaves += 1;
-            var info_buf: [64]u8 = undefined;
-            const info_str = if (leaves > 1)
-                std.fmt.bufPrint(&info_buf, "{d} split panes", .{leaves}) catch ""
-            else if (is_active)
-                "Active tab"
-            else
-                "1 pane";
-            var wide_info: [64]u16 = undefined;
-            if (std.unicode.utf8ToUtf16Le(&wide_info, info_str)) |n| {
-                var ir: c.RECT = .{
-                    .left = cr.left + pad,
-                    .top = cr.bottom - c.scaleDpi(32, dpi),
-                    .right = cr.right - pad,
-                    .bottom = cr.bottom - c.scaleDpi(8, dpi),
-                };
-                _ = c.DrawTextW(mem, &wide_info, @intCast(n), &ir, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX);
-            } else |_| {}
-        }
+        var leaves: usize = 0;
+        var it = tab.tree.iterator();
+        while (it.next()) |_| leaves += 1;
+        var info_buf: [64]u8 = undefined;
+        const info_str = if (leaves > 1)
+            std.fmt.bufPrint(&info_buf, "{d} split panes", .{leaves}) catch ""
+        else if (is_active)
+            "Active tab"
+        else
+            "1 pane";
+        var ir: c.RECT = .{
+            .left = cr.left + pad,
+            .top = cr.bottom - c.scaleDpi(32, dpi),
+            .right = cr.right - pad,
+            .bottom = cr.bottom - c.scaleDpi(8, dpi),
+        };
+        c.drawUtf8Text(mem, info_str, &ir, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX);
     }
 
     _ = c.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, c.SRCCOPY);

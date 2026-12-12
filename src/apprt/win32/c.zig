@@ -645,8 +645,14 @@ pub extern "gdi32" fn SelectObject(hdc: HDC, obj: *anyopaque) callconv(.winapi) 
 pub extern "gdi32" fn DeleteObject(obj: *anyopaque) callconv(.winapi) BOOL;
 pub extern "gdi32" fn DeleteDC(hdc: HDC) callconv(.winapi) BOOL;
 pub extern "gdi32" fn BitBlt(dst: HDC, x: c_int, y: c_int, w: c_int, h: c_int, src: ?HDC, sx: c_int, sy: c_int, rop: DWORD) callconv(.winapi) BOOL;
+pub const DC_BRUSH: c_int = 18;
+pub const DC_PEN: c_int = 19;
+
 pub extern "gdi32" fn CreateSolidBrush(color: COLORREF) callconv(.winapi) ?HBRUSH;
 pub extern "gdi32" fn CreatePen(style: c_int, width: c_int, color: COLORREF) callconv(.winapi) ?HPEN;
+pub extern "gdi32" fn GetStockObject(index: c_int) callconv(.winapi) ?HGDIOBJ;
+pub extern "gdi32" fn SetDCBrushColor(hdc: HDC, color: COLORREF) callconv(.winapi) COLORREF;
+pub extern "gdi32" fn SetDCPenColor(hdc: HDC, color: COLORREF) callconv(.winapi) COLORREF;
 pub extern "gdi32" fn CreateFontIndirectW(lf: *const LOGFONTW) callconv(.winapi) ?HFONT;
 pub extern "gdi32" fn SetBkMode(hdc: HDC, mode: c_int) callconv(.winapi) c_int;
 pub extern "gdi32" fn SetBkColor(hdc: HDC, color: COLORREF) callconv(.winapi) COLORREF;
@@ -833,6 +839,10 @@ pub fn rectContains(r: RECT, x: i32, y: i32) bool {
     return x >= r.left and x < r.right and y >= r.top and y < r.bottom;
 }
 
+pub fn rectEql(a: RECT, b: RECT) bool {
+    return a.left == b.left and a.top == b.top and a.right == b.right and a.bottom == b.bottom;
+}
+
 pub fn userData(comptime T: type, hwnd: HWND) ?*T {
     const ptr: usize = @bitCast(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (ptr == 0) return null;
@@ -846,19 +856,21 @@ pub fn initUserData(comptime T: type, hwnd: HWND, lparam: LPARAM) *T {
     return self;
 }
 
+/// Fill a rectangle with a solid color using Windows' stock `DC_BRUSH`,
+/// avoiding per-call `CreateSolidBrush` / `DeleteObject` kernel GDI churn.
 pub fn fillRectColor(hdc: HDC, rect: RECT, color: COLORREF) void {
-    const brush = CreateSolidBrush(color) orelse return;
-    defer _ = DeleteObject(brush);
+    const brush: HBRUSH = @ptrCast(GetStockObject(DC_BRUSH) orelse return);
+    _ = SetDCBrushColor(hdc, color);
     _ = FillRect(hdc, &rect, brush);
 }
 
 pub fn drawRectBorder(hdc: HDC, r: RECT, color: COLORREF) void {
-    const pen = CreatePen(PS_SOLID, 1, color) orelse return;
-    defer _ = DeleteObject(pen);
+    const pen: HPEN = @ptrCast(GetStockObject(DC_PEN) orelse return);
     const old = SelectObject(hdc, pen);
     defer if (old) |o| {
         _ = SelectObject(hdc, o);
     };
+    _ = SetDCPenColor(hdc, color);
     _ = MoveToEx(hdc, r.left, r.top, null);
     _ = LineTo(hdc, r.right - 1, r.top);
     _ = LineTo(hdc, r.right - 1, r.bottom - 1);
@@ -867,6 +879,17 @@ pub fn drawRectBorder(hdc: HDC, r: RECT, color: COLORREF) void {
 }
 
 pub fn drawLine(hdc: HDC, color: COLORREF, width: c_int, x0: i32, y0: i32, x1: i32, y1: i32) void {
+    if (width <= 1) {
+        const pen: HPEN = @ptrCast(GetStockObject(DC_PEN) orelse return);
+        const old = SelectObject(hdc, pen);
+        defer if (old) |o| {
+            _ = SelectObject(hdc, o);
+        };
+        _ = SetDCPenColor(hdc, color);
+        _ = MoveToEx(hdc, x0, y0, null);
+        _ = LineTo(hdc, x1, y1);
+        return;
+    }
     const pen = CreatePen(PS_SOLID, width, color) orelse return;
     defer _ = DeleteObject(pen);
     const old = SelectObject(hdc, pen);
@@ -882,14 +905,105 @@ pub fn drawCrossGlyph(hdc: HDC, r: RECT, color: COLORREF, size: i32, plus: bool)
     const cy = @divTrunc(r.top + r.bottom, 2);
     const half = @divTrunc(size, 2);
     const width: c_int = @max(1, @divTrunc(size, 8));
+    const owned_pen: ?HPEN = if (width > 1) CreatePen(PS_SOLID, width, color) else null;
+    defer if (owned_pen) |p| {
+        _ = DeleteObject(p);
+    };
+    const pen: HPEN = owned_pen orelse @ptrCast(GetStockObject(DC_PEN) orelse return);
+    const old = SelectObject(hdc, pen);
+    defer if (old) |o| {
+        _ = SelectObject(hdc, o);
+    };
+    if (owned_pen == null) _ = SetDCPenColor(hdc, color);
     if (plus) {
-        drawLine(hdc, color, width, cx - half, cy, cx + half + 1, cy);
-        drawLine(hdc, color, width, cx, cy - half, cx, cy + half + 1);
+        _ = MoveToEx(hdc, cx - half, cy, null);
+        _ = LineTo(hdc, cx + half + 1, cy);
+        _ = MoveToEx(hdc, cx, cy - half, null);
+        _ = LineTo(hdc, cx, cy + half + 1);
     } else {
-        drawLine(hdc, color, width, cx - half, cy - half, cx + half + 1, cy + half + 1);
-        drawLine(hdc, color, width, cx + half, cy - half, cx - half - 1, cy + half + 1);
+        _ = MoveToEx(hdc, cx - half, cy - half, null);
+        _ = LineTo(hdc, cx + half + 1, cy + half + 1);
+        _ = MoveToEx(hdc, cx + half, cy - half, null);
+        _ = LineTo(hdc, cx - half - 1, cy + half + 1);
     }
 }
+
+/// Reusable offscreen GDI backbuffer that only recreates its bitmap when the
+/// target dimensions change. Call `release()` on hide/destroy to return memory.
+pub const Backbuffer = struct {
+    dc: ?HDC = null,
+    bmp: ?HBITMAP = null,
+    old_bmp: ?HGDIOBJ = null,
+    w: i32 = 0,
+    h: i32 = 0,
+
+    pub fn acquire(self: *Backbuffer, hdc: HDC, w: i32, h: i32) ?HDC {
+        if (w <= 0 or h <= 0) return null;
+        if (self.dc == null or self.bmp == null or self.w != w or self.h != h) {
+            self.release();
+            const mem = CreateCompatibleDC(hdc) orelse return null;
+            const bmp = CreateCompatibleBitmap(hdc, w, h) orelse {
+                _ = DeleteDC(mem);
+                return null;
+            };
+            self.old_bmp = SelectObject(mem, bmp);
+            self.dc = mem;
+            self.bmp = bmp;
+            self.w = w;
+            self.h = h;
+        }
+        return self.dc;
+    }
+
+    pub fn release(self: *Backbuffer) void {
+        if (self.dc) |mem| {
+            if (self.old_bmp) |old| _ = SelectObject(mem, old);
+            _ = DeleteDC(mem);
+        }
+        if (self.bmp) |bmp| _ = DeleteObject(bmp);
+        self.* = .{};
+    }
+};
+
+/// Return the longest valid UTF-8 prefix of `text` of at most `max_bytes` bytes
+/// without splitting a multi-byte UTF-8 sequence.
+pub fn utf8SafePrefix(text: []const u8, max_bytes: usize) []const u8 {
+    if (text.len <= max_bytes) return text;
+    var end = max_bytes;
+    while (end > 0 and (text[end] & 0xC0) == 0x80) : (end -= 1) {}
+    return text[0..end];
+}
+
+/// Draw UTF-8 text via a stack UTF-16LE buffer, avoiding per-paint heap allocations.
+pub fn drawUtf8Text(hdc: HDC, text: []const u8, rect: *RECT, format: UINT) void {
+    if (text.len == 0) return;
+    var wide_buf: [512]u16 = undefined;
+    // Each UTF-8 byte produces at most 1 UTF-16 code unit (1..3-byte UTF-8 -> 1 u16; 4-byte -> 2 u16).
+    const prefix = utf8SafePrefix(text, wide_buf.len);
+    const wide_len = std.unicode.utf8ToUtf16Le(&wide_buf, prefix) catch return;
+    if (wide_len == 0) return;
+    _ = DrawTextW(hdc, &wide_buf, @intCast(wide_len), rect, format);
+}
+
+/// Cached solid HBRUSH for `WM_CTLCOLOREDIT` that only recreates the GDI brush
+/// when the background color actually changes.
+pub const BrushCache = struct {
+    brush: ?HBRUSH = null,
+    color: COLORREF = 0,
+
+    pub fn get(self: *BrushCache, color: COLORREF) ?HBRUSH {
+        if (self.brush != null and self.color == color) return self.brush;
+        if (self.brush) |old| _ = DeleteObject(old);
+        self.brush = CreateSolidBrush(color);
+        self.color = color;
+        return self.brush;
+    }
+
+    pub fn deinit(self: *BrushCache) void {
+        if (self.brush) |old| _ = DeleteObject(old);
+        self.* = .{};
+    }
+};
 
 pub fn getWindowTextUtf8(alloc: std.mem.Allocator, hwnd: HWND) ![:0]u8 {
     const len: usize = @intCast(@max(0, GetWindowTextLengthW(hwnd)));
@@ -910,15 +1024,33 @@ pub fn handleCtlColorEdit(
     hdc: HDC,
     text_color: COLORREF,
     bg_color: COLORREF,
-    brush_slot: *?HBRUSH,
+    cache: *BrushCache,
 ) LRESULT {
     _ = SetTextColor(hdc, text_color);
     _ = SetBkColor(hdc, bg_color);
-    if (brush_slot.*) |b| _ = DeleteObject(b);
-    brush_slot.* = CreateSolidBrush(bg_color);
-    return @bitCast(@intFromPtr(brush_slot.*));
+    return @bitCast(@intFromPtr(cache.get(bg_color)));
 }
 
 pub fn isSuppressedEditChar(wparam: WPARAM) bool {
     return wparam == VK_RETURN or wparam == VK_ESCAPE;
+}
+
+test "utf8SafePrefix respects multi-byte boundaries" {
+    const testing = std.testing;
+    try testing.expectEqualStrings("hello", utf8SafePrefix("hello", 10));
+    try testing.expectEqualStrings("hel", utf8SafePrefix("hello", 3));
+    // "a—b" = 'a' (1) + '—' (3 bytes: E2 80 94) + 'b' (1)
+    try testing.expectEqualStrings("a", utf8SafePrefix("a—b", 2));
+    try testing.expectEqualStrings("a", utf8SafePrefix("a—b", 3));
+    try testing.expectEqualStrings("a—", utf8SafePrefix("a—b", 4));
+    try testing.expectEqualStrings("", utf8SafePrefix("—", 1));
+    try testing.expectEqualStrings("", utf8SafePrefix("", 10));
+}
+
+test "rectEql compares all four edges" {
+    const testing = std.testing;
+    const a: RECT = .{ .left = 1, .top = 2, .right = 100, .bottom = 50 };
+    try testing.expect(rectEql(a, .{ .left = 1, .top = 2, .right = 100, .bottom = 50 }));
+    try testing.expect(!rectEql(a, .{ .left = 0, .top = 2, .right = 100, .bottom = 50 }));
+    try testing.expect(!rectEql(a, .{ .left = 1, .top = 2, .right = 101, .bottom = 50 }));
 }

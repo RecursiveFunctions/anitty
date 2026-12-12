@@ -666,7 +666,9 @@ pub const Context = struct {
         }
         self.presented_size.store(packSize(width, height), .release);
         _ = SetEvent(self.present_event);
-        self.stats.record(self.present_mode);
+        if (comptime std.log.logEnabled(.debug, .wgl)) {
+            self.stats.record(self.present_mode);
+        }
     }
 
     pub fn waitPresented(self: *const Context, width: u32, height: u32, timeout_ms: u32) bool {

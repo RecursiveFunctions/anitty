@@ -43,7 +43,8 @@ edit_hwnd: ?c.HWND = null,
 orig_edit_proc: ?c.WNDPROC = null,
 font: ?c.HFONT = null,
 bold_font: ?c.HFONT = null,
-edit_brush: ?c.HBRUSH = null,
+edit_brush: c.BrushCache = .{},
+backbuffer: c.Backbuffer = .{},
 visible: bool = false,
 suppress_change: bool = false,
 arena: ?std.heap.ArenaAllocator = null,
@@ -105,12 +106,12 @@ pub fn create(self: *CommandPalette, parent: c.HWND, instance: ?c.HINSTANCE) !vo
 
 pub fn deinit(self: *CommandPalette, alloc: Allocator) void {
     self.clearEntries(alloc);
+    self.backbuffer.release();
     if (self.font) |f| _ = c.DeleteObject(f);
     if (self.bold_font) |f| _ = c.DeleteObject(f);
-    if (self.edit_brush) |b| _ = c.DeleteObject(b);
+    self.edit_brush.deinit();
     self.font = null;
     self.bold_font = null;
-    self.edit_brush = null;
 }
 
 fn clearEntries(self: *CommandPalette, alloc: Allocator) void {
@@ -193,6 +194,7 @@ pub fn show(self: *CommandPalette) bool {
 pub fn hide(self: *CommandPalette) void {
     if (!self.visible) return;
     self.visible = false;
+    self.backbuffer.release();
     if (self.hwnd) |hwnd| _ = c.ShowWindow(hwnd, c.SW_HIDE);
     const win = self.window();
     self.clearEntries(win.app.core_app.alloc);
@@ -710,17 +712,9 @@ fn paint(self: *CommandPalette, hwnd: c.HWND) void {
     const h = rect.bottom - rect.top;
     if (w <= 0 or h <= 0) return;
 
-    const mem = c.CreateCompatibleDC(hdc) orelse return;
-    defer _ = c.DeleteDC(mem);
-    const bmp = c.CreateCompatibleBitmap(hdc, w, h) orelse return;
-    defer _ = c.DeleteObject(bmp);
-    const old_bmp = c.SelectObject(mem, bmp);
-    defer if (old_bmp) |o| {
-        _ = c.SelectObject(mem, o);
-    };
+    const mem = self.backbuffer.acquire(hdc, w, h) orelse return;
 
     const win = self.window();
-    const alloc = win.app.core_app.alloc;
     const palette = win.palette();
     const dpi = c.GetDpiForWindow(hwnd);
     const hh = c.scaleDpi(header_height, dpi);
@@ -748,6 +742,12 @@ fn paint(self: *CommandPalette, hwnd: c.HWND) void {
 
     const vis = self.visibleRowCount();
     const end = @min(self.filtered.items.len, self.scroll_offset + vis + 1);
+    const title_font = self.bold_font orelse self.font;
+    const orig_font = if (self.font) |f| c.SelectObject(mem, f) else null;
+    defer if (orig_font) |o| {
+        _ = c.SelectObject(mem, o);
+    };
+
     for (self.scroll_offset..end) |row_idx| {
         const entry = self.entries.items[self.filtered.items[row_idx]];
         const top = hh + @as(i32, @intCast(row_idx - self.scroll_offset)) * rh;
@@ -764,60 +764,39 @@ fn paint(self: *CommandPalette, hwnd: c.HWND) void {
 
         var right_limit = w - px;
         if (entry.shortcut) |sc| {
-            const old_f = if (self.font) |f| c.SelectObject(mem, f) else null;
-            defer if (old_f) |o| {
-                _ = c.SelectObject(mem, o);
-            };
+            if (self.font) |f| _ = c.SelectObject(mem, f);
             _ = c.SetTextColor(mem, palette.text_inactive);
-            if (std.unicode.utf8ToUtf16LeAlloc(alloc, sc)) |wide_sc| {
-                defer alloc.free(wide_sc);
-                const sc_w = @min(c.scaleDpi(160, dpi), @as(i32, @intCast(wide_sc.len)) * c.scaleDpi(8, dpi) + c.scaleDpi(12, dpi));
-                var sc_r: c.RECT = .{
-                    .left = right_limit - sc_w,
-                    .top = top,
-                    .right = right_limit,
-                    .bottom = top + rh,
-                };
-                _ = c.DrawTextW(mem, wide_sc.ptr, @intCast(wide_sc.len), &sc_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_RIGHT | c.DT_NOPREFIX);
-                right_limit = sc_r.left - c.scaleDpi(8, dpi);
-            } else |_| {}
+            const sc_w = @min(c.scaleDpi(160, dpi), @as(i32, @intCast(@min(sc.len, 64))) * c.scaleDpi(8, dpi) + c.scaleDpi(12, dpi));
+            var sc_r: c.RECT = .{
+                .left = right_limit - sc_w,
+                .top = top,
+                .right = right_limit,
+                .bottom = top + rh,
+            };
+            c.drawUtf8Text(mem, sc, &sc_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_RIGHT | c.DT_NOPREFIX);
+            right_limit = sc_r.left - c.scaleDpi(8, dpi);
         }
 
-        const title_font = self.bold_font orelse self.font;
-        {
-            const old_f = if (title_font) |f| c.SelectObject(mem, f) else null;
-            defer if (old_f) |o| {
-                _ = c.SelectObject(mem, o);
-            };
-            _ = c.SetTextColor(mem, palette.text);
-            if (std.unicode.utf8ToUtf16LeAlloc(alloc, entry.title)) |wide_t| {
-                defer alloc.free(wide_t);
-                var title_r: c.RECT = .{
-                    .left = px,
-                    .top = top + c.scaleDpi(4, dpi),
-                    .right = right_limit,
-                    .bottom = if (entry.description.len > 0) top + @divTrunc(rh, 2) + c.scaleDpi(2, dpi) else top + rh - c.scaleDpi(4, dpi),
-                };
-                _ = c.DrawTextW(mem, wide_t.ptr, @intCast(wide_t.len), &title_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
-            } else |_| {}
-        }
+        if (title_font) |f| _ = c.SelectObject(mem, f);
+        _ = c.SetTextColor(mem, palette.text);
+        var title_r: c.RECT = .{
+            .left = px,
+            .top = top + c.scaleDpi(4, dpi),
+            .right = right_limit,
+            .bottom = if (entry.description.len > 0) top + @divTrunc(rh, 2) + c.scaleDpi(2, dpi) else top + rh - c.scaleDpi(4, dpi),
+        };
+        c.drawUtf8Text(mem, entry.title, &title_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
 
         if (entry.description.len > 0) {
-            const old_f = if (self.font) |f| c.SelectObject(mem, f) else null;
-            defer if (old_f) |o| {
-                _ = c.SelectObject(mem, o);
-            };
+            if (self.font) |f| _ = c.SelectObject(mem, f);
             _ = c.SetTextColor(mem, palette.text_inactive);
-            if (std.unicode.utf8ToUtf16LeAlloc(alloc, entry.description)) |wide_d| {
-                defer alloc.free(wide_d);
-                var desc_r: c.RECT = .{
-                    .left = px,
-                    .top = top + @divTrunc(rh, 2),
-                    .right = right_limit,
-                    .bottom = top + rh - c.scaleDpi(4, dpi),
-                };
-                _ = c.DrawTextW(mem, wide_d.ptr, @intCast(wide_d.len), &desc_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
-            } else |_| {}
+            var desc_r: c.RECT = .{
+                .left = px,
+                .top = top + @divTrunc(rh, 2),
+                .right = right_limit,
+                .bottom = top + rh - c.scaleDpi(4, dpi),
+            };
+            c.drawUtf8Text(mem, entry.description, &desc_r, c.DT_SINGLELINE | c.DT_VCENTER | c.DT_LEFT | c.DT_NOPREFIX | c.DT_END_ELLIPSIS);
         }
     }
 

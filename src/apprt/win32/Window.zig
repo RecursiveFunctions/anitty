@@ -53,6 +53,8 @@ fullscreen_saved: ?FullscreenSaved = null,
 suspended: bool = false,
 display_off: bool = false,
 power_notify: ?c.HPOWERNOTIFY = null,
+tab_bar_rect: c.RECT = .{},
+tab_bar_shown: bool = false,
 
 pub const Tab = struct {
     id: u64,
@@ -1764,17 +1766,28 @@ fn layout(self: *Window) void {
     const w = client.right - client.left;
     const h = client.bottom - client.top;
     if (self.tab_bar.hwnd) |bar| {
-        if (insets.top > 0) {
-            _ = c.MoveWindow(bar, 0, 0, w, insets.top, .TRUE);
-            if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
-        } else if (insets.left > 0) {
-            _ = c.MoveWindow(bar, 0, 0, insets.left, h, .TRUE);
-            if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
-        } else if (insets.right > 0) {
-            _ = c.MoveWindow(bar, w - insets.right, 0, insets.right, h, .TRUE);
-            if (!c.IsWindowVisible(bar).toBool()) _ = c.ShowWindow(bar, c.SW_SHOWNA);
-        } else if (c.IsWindowVisible(bar).toBool()) {
+        const want_rect: ?c.RECT = if (insets.top > 0)
+            .{ .left = 0, .top = 0, .right = w, .bottom = insets.top }
+        else if (insets.left > 0)
+            .{ .left = 0, .top = 0, .right = insets.left, .bottom = h }
+        else if (insets.right > 0)
+            .{ .left = w - insets.right, .top = 0, .right = w, .bottom = h }
+        else
+            null;
+
+        if (want_rect) |r| {
+            const need_move = !self.tab_bar_shown or !c.rectEql(self.tab_bar_rect, r);
+            if (need_move) {
+                var flags: c.UINT = c.SWP_NOZORDER | c.SWP_NOACTIVATE;
+                if (!self.tab_bar_shown) flags |= c.SWP_SHOWWINDOW;
+                _ = c.SetWindowPos(bar, null, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
+                self.tab_bar_rect = r;
+                self.tab_bar_shown = true;
+            }
+        } else if (self.tab_bar_shown or c.IsWindowVisible(bar).toBool()) {
             _ = c.ShowWindow(bar, c.SW_HIDE);
+            self.tab_bar_shown = false;
+            self.tab_bar_rect = .{};
         }
     }
     self.layoutSplits(content);

@@ -48,7 +48,7 @@ hwnd: ?c.HWND = null,
 edit_hwnd: ?c.HWND = null,
 orig_edit_proc: ?c.WNDPROC = null,
 font: ?c.HFONT = null,
-edit_brush: ?c.HBRUSH = null,
+edit_brush: c.BrushCache = .{},
 active: bool = false,
 suppress_change: bool = false,
 total: ?usize = null,
@@ -534,9 +534,8 @@ pub fn wndProc(
         c.WM_NCDESTROY => {
             _ = c.SetWindowLongPtrW(hwnd, c.GWLP_USERDATA, 0);
             if (self.font) |f| _ = c.DeleteObject(f);
-            if (self.edit_brush) |b| _ = c.DeleteObject(b);
+            self.edit_brush.deinit();
             self.font = null;
-            self.edit_brush = null;
             self.hwnd = null;
             self.edit_hwnd = null;
             return 0;

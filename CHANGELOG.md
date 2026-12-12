@@ -25,6 +25,7 @@ Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds 
 
 ### Fixed
 
+- **Win32 startup, UI paint, and frame-pacing performance**: Moved Windows font index prewarming to the beginning of startup so font indexing overlaps with window/OpenGL initialization; eliminated per-paint GDI brush/pen/bitmap and UTF-16 heap allocation churn across `TabBar`, `CommandPalette`, `TabOverview`, and `SearchOverlay` via stock `DC_BRUSH`/`DC_PEN`, `BrushCache`, and reusable backbuffers; skipped redundant tab bar `MoveWindow` repaints when tab bar geometry is unchanged during resize; and compiled out per-frame `QueryPerformanceCounter` stats in release builds.
 - **GPU-less VM / RDP first-run startup**: Release installers and portable zips now bundle Mesa3D (`opengl32.dll`, `libgallium_wgl.dll`, `dxil.dll`) in `bin\mesa\`, and Anitty automatically falls back to it when the system OpenGL driver lacks OpenGL 4.3 Core (such as Hyper-V, Azure Virtual Desktop, and RDP sessions) without affecting hardware GPUs. Fatal Win32 startup errors now display an error dialog instead of exiting silently.
 - **Terminal reflow**: Fixed resize crashes and dropped formatting when wrapped lines with emoji or hyperlinks span multiple scrollback pages.
 - **Scroll regions & prompts**: Scrolling inside apps like vim keeps wrapped URLs and wide characters intact, and preserves prompt jump marks under left/right margins.

@@ -34,14 +34,10 @@ hwnd: ?c.HWND = null,
 edit_hwnd: ?c.HWND = null,
 tooltip_hwnd: ?c.HWND = null,
 orig_edit_proc: ?c.WNDPROC = null,
-edit_brush: ?c.HBRUSH = null,
+edit_brush: c.BrushCache = .{},
 renaming_surface: ?*Surface = null,
 font: ?c.HFONT = null,
-mem_dc: ?c.HDC = null,
-mem_bmp: ?c.HBITMAP = null,
-mem_old_bmp: ?c.HGDIOBJ = null,
-mem_w: i32 = 0,
-mem_h: i32 = 0,
+backbuffer: c.Backbuffer = .{},
 hover: ?Hit = null,
 tracking: bool = false,
 drag: ?Drag = null,
@@ -434,20 +430,7 @@ fn paint(self: *TabBar, hwnd: c.HWND) void {
     const h = rect.bottom - rect.top;
     if (w <= 0 or h <= 0) return;
 
-    if (self.mem_dc == null or self.mem_bmp == null or self.mem_w != w or self.mem_h != h) {
-        self.releaseBackbuffer();
-        const mem = c.CreateCompatibleDC(hdc) orelse return;
-        const bmp = c.CreateCompatibleBitmap(hdc, w, h) orelse {
-            _ = c.DeleteDC(mem);
-            return;
-        };
-        self.mem_old_bmp = c.SelectObject(mem, bmp);
-        self.mem_dc = mem;
-        self.mem_bmp = bmp;
-        self.mem_w = w;
-        self.mem_h = h;
-    }
-    const mem = self.mem_dc.?;
+    const mem = self.backbuffer.acquire(hdc, w, h) orelse return;
     const old_font = if (self.font) |f| c.SelectObject(mem, f) else null;
     defer if (old_font) |o| {
         _ = c.SelectObject(mem, o);
@@ -455,19 +438,6 @@ fn paint(self: *TabBar, hwnd: c.HWND) void {
 
     self.draw(mem, rect);
     _ = c.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, c.SRCCOPY);
-}
-
-fn releaseBackbuffer(self: *TabBar) void {
-    if (self.mem_dc) |mem| {
-        if (self.mem_old_bmp) |old| _ = c.SelectObject(mem, old);
-        _ = c.DeleteDC(mem);
-    }
-    if (self.mem_bmp) |bmp| _ = c.DeleteObject(bmp);
-    self.mem_dc = null;
-    self.mem_bmp = null;
-    self.mem_old_bmp = null;
-    self.mem_w = 0;
-    self.mem_h = 0;
 }
 
 fn draw(self: *TabBar, hdc: c.HDC, rect: c.RECT) void {
@@ -1317,12 +1287,11 @@ pub fn wndProc(
             self.drop_hint = null;
             self.renaming_surface = null;
             _ = c.SetWindowLongPtrW(hwnd, c.GWLP_USERDATA, 0);
-            self.releaseBackbuffer();
+            self.backbuffer.release();
             if (self.tooltip_hwnd) |tip| _ = c.DestroyWindow(tip);
             if (self.font) |f| _ = c.DeleteObject(f);
-            if (self.edit_brush) |b| _ = c.DeleteObject(b);
+            self.edit_brush.deinit();
             self.font = null;
-            self.edit_brush = null;
             self.tooltip_hwnd = null;
             self.edit_hwnd = null;
             self.hwnd = null;

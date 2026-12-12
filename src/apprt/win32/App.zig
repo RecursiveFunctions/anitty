@@ -96,6 +96,10 @@ pub fn init(
     opts: struct {},
 ) !void {
     _ = opts;
+    // Start warming the Windows font index immediately so disk/FreeType
+    // indexing overlaps with config loading, COM/IPC setup, WGL/Mesa init,
+    // and window creation instead of running after the first window blocks on it.
+    font.discovery.Windows.prewarm();
 
     const alloc = core_app.alloc;
     var config = Config.load(alloc) catch |err| err: {
@@ -159,7 +163,6 @@ pub fn init(
     }
     self.postToSelf(WM_GHOSTTY_SYNC_JUMPLIST);
     if (!self.config._diagnostics.empty()) self.postToSelf(WM_GHOSTTY_CONFIG_ERRORS);
-    font.discovery.Windows.prewarm();
 }
 
 const ClassSpec = struct {

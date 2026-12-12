@@ -7,6 +7,10 @@ Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds 
 
 ## [Unreleased]
 
+## [1.4.1-windows.19238.g1ef18ec] — 2026-12-12
+
+Release: [`windows-v1.4.1-windows.19238.g1ef18ec`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.19238.g1ef18ec).
+
 ### Added
 
 - **Vertical tabs on Windows**: Set `windows-tabs-location = left` or `right` for a native tab sidebar. `windows-vertical-tabs-width` controls its width; long lists scroll with the mouse wheel and keep the active tab visible.

@@ -313,6 +313,24 @@ pub fn setScrollbar(self: *SurfaceOverlay, sb: terminal.Scrollbar) void {
     }
 }
 
+pub fn refreshScrollbar(self: *SurfaceOverlay) void {
+    const sb = self.scrollbar;
+    const s = self.surface();
+    if (s.app.config.scrollbar == .never or sb.total <= sb.len or sb.len == 0) {
+        const hwnd = self.scrollbar_hwnd orelse return;
+        _ = c.KillTimer(hwnd, scrollbar_hide_timer_id);
+        if (c.IsWindowVisible(hwnd).toBool()) _ = c.ShowWindow(hwnd, c.SW_HIDE);
+        return;
+    }
+    const hwnd = self.ensureScrollbarHwnd() orelse return;
+    self.layoutScrollbar();
+    _ = c.ShowWindow(hwnd, c.SW_SHOWNA);
+    _ = c.InvalidateRect(hwnd, null, .FALSE);
+    if (!self.scrollbar_dragging and !self.scrollbar_hover) {
+        _ = c.SetTimer(hwnd, scrollbar_hide_timer_id, scrollbar_hide_delay_ms, null);
+    }
+}
+
 pub fn refreshPill(self: *SurfaceOverlay) void {
     const s = self.surface();
     const text = formatPillTextWithSecure(

@@ -34,6 +34,7 @@ pub const Entry = struct {
     pub const Kind = union(enum) {
         action: input.Binding.Action,
         jump: *Surface,
+        win32: App.Win32Command,
     };
 };
 
@@ -269,7 +270,279 @@ fn populate(self: *CommandPalette, alloc: Allocator) !void {
         });
     }
 
+    try self.appendExtraActionEntries(alloc, arena, app);
+    try self.appendWin32OptionEntries(alloc, arena, app);
+
     std.mem.sort(Entry, self.entries.items, {}, compareEntriesDefault);
+}
+
+const ExtraActionSpec = struct {
+    action: input.Binding.Action,
+    title: [:0]const u8,
+    description: [:0]const u8,
+};
+
+const extra_win32_actions = [_]ExtraActionSpec{
+    .{
+        .action = .toggle_quick_terminal,
+        .title = "Toggle Quick Terminal",
+        .description = "Show or hide the drop-down quick terminal.",
+    },
+    .{
+        .action = .previous_tab,
+        .title = "Previous Tab",
+        .description = "Switch to the previous tab in the current window.",
+    },
+    .{
+        .action = .next_tab,
+        .title = "Next Tab",
+        .description = "Switch to the next tab in the current window.",
+    },
+    .{
+        .action = .{ .jump_to_prompt = -1 },
+        .title = "Jump to Previous Prompt",
+        .description = "Scroll up to the previous shell prompt (requires shell integration).",
+    },
+    .{
+        .action = .{ .jump_to_prompt = 1 },
+        .title = "Jump to Next Prompt",
+        .description = "Scroll down to the next shell prompt (requires shell integration).",
+    },
+    .{
+        .action = .{ .write_scrollback_file = .copy },
+        .title = "Copy Scrollback to Temporary File and Copy Path",
+        .description = "Write the full scrollback to a temporary file and copy its path.",
+    },
+    .{
+        .action = .{ .write_scrollback_file = .paste },
+        .title = "Copy Scrollback to Temporary File and Paste Path",
+        .description = "Write the full scrollback to a temporary file and paste its path.",
+    },
+    .{
+        .action = .{ .write_scrollback_file = .open },
+        .title = "Copy Scrollback to Temporary File and Open",
+        .description = "Write the full scrollback to a temporary file and open it.",
+    },
+};
+
+fn hasActionEntry(self: *const CommandPalette, action: input.Binding.Action) bool {
+    const h = action.hash();
+    for (self.entries.items) |entry| {
+        switch (entry.kind) {
+            .action => |a| if (a.hash() == h) return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
+fn appendExtraActionEntries(
+    self: *CommandPalette,
+    alloc: Allocator,
+    arena: Allocator,
+    app: *const App,
+) !void {
+    const keybinds = app.config.keybind.set;
+    for (extra_win32_actions) |spec| {
+        if (self.hasActionEntry(spec.action)) continue;
+        const shortcut: ?[:0]const u8 = if (keybinds.getTrigger(spec.action)) |trig|
+            try std.fmt.allocPrintSentinel(arena, "{f}", .{trig}, 0)
+        else
+            null;
+        try self.entries.append(alloc, .{
+            .title = spec.title,
+            .description = spec.description,
+            .shortcut = shortcut,
+            .kind = .{ .action = spec.action },
+        });
+    }
+}
+
+fn appendWin32OptionEntries(
+    self: *CommandPalette,
+    alloc: Allocator,
+    arena: Allocator,
+    app: *const App,
+) !void {
+    const cfg = &app.config;
+    const tabs_loc_label: []const u8 = switch (cfg.@"windows-tabs-location") {
+        .top => "Horizontal (Top)",
+        .left => "Vertical (Left)",
+        .right => "Vertical (Right)",
+    };
+    const tab_bar_label: []const u8 = switch (cfg.@"window-show-tab-bar") {
+        .always => "Always",
+        .auto => "Auto",
+        .never => "Never",
+    };
+    const sidebar_w = std.math.clamp(cfg.@"windows-vertical-tabs-width", 140, 480);
+    const opacity_pct: u32 = @intFromFloat(@round(std.math.clamp(cfg.@"background-opacity", 0.0, 1.0) * 100.0));
+    const cursor_label: []const u8 = switch (cfg.@"cursor-style") {
+        .block => "Block",
+        .bar => "Bar",
+        .underline => "Underline",
+        .block_hollow => "Hollow Block",
+    };
+    const blink_label: []const u8 = if (cfg.@"cursor-style-blink" orelse false) "On" else "Off";
+    const blur_label: []const u8 = if (cfg.@"background-blur" != .false) "On" else "Off";
+    const scrollbar_label: []const u8 = if (cfg.scrollbar == .never) "Hidden" else "Visible";
+    const ffm_label: []const u8 = if (cfg.@"focus-follows-mouse") "On" else "Off";
+    const click_through_label: []const u8 = if (cfg.@"split-focus-click-through") "On" else "Off";
+    const dim_label: []const u8 = if (cfg.@"unfocused-split-opacity" < 1.0) "On" else "Off";
+    const copy_sel_label: []const u8 = switch (cfg.@"copy-on-select") {
+        .none => "Off",
+        .primary => "Primary",
+        .clipboard => "Clipboard",
+        .both => "Both",
+    };
+    const hide_mouse_label: []const u8 = if (cfg.@"mouse-hide-while-typing") "On" else "Off";
+    const step_resize_label: []const u8 = if (cfg.@"window-step-resize") "On" else "Off";
+
+    const specs = [_]struct {
+        cmd: App.Win32Command,
+        title: [:0]const u8,
+        desc: [:0]const u8,
+    }{
+        .{
+            .cmd = .toggle_vertical_tabs,
+            .title = "Tabs: Toggle Vertical Tabs",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — toggle between horizontal top tabs and a vertical sidebar.", .{tabs_loc_label}, 0),
+        },
+        .{
+            .cmd = .tabs_location_left,
+            .title = "Tabs: Vertical Sidebar (Left)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — move tabs to a vertical sidebar on the left.", .{tabs_loc_label}, 0),
+        },
+        .{
+            .cmd = .tabs_location_right,
+            .title = "Tabs: Vertical Sidebar (Right)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — move tabs to a vertical sidebar on the right.", .{tabs_loc_label}, 0),
+        },
+        .{
+            .cmd = .tabs_location_top,
+            .title = "Tabs: Horizontal Bar (Top)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — move tabs back to the top horizontal bar.", .{tabs_loc_label}, 0),
+        },
+        .{
+            .cmd = .vertical_tabs_wider,
+            .title = "Tabs: Wider Vertical Sidebar",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {d}px — widen the vertical tab sidebar by 40px.", .{sidebar_w}, 0),
+        },
+        .{
+            .cmd = .vertical_tabs_narrower,
+            .title = "Tabs: Narrower Vertical Sidebar",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {d}px — narrow the vertical tab sidebar by 40px.", .{sidebar_w}, 0),
+        },
+        .{
+            .cmd = .tab_bar_always,
+            .title = "Tab Bar: Always Show",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — always display the tab bar even with one tab.", .{tab_bar_label}, 0),
+        },
+        .{
+            .cmd = .tab_bar_auto,
+            .title = "Tab Bar: Show Automatically (2+ Tabs)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — show the tab bar only when multiple tabs are open.", .{tab_bar_label}, 0),
+        },
+        .{
+            .cmd = .tab_bar_never,
+            .title = "Tab Bar: Hide (Never)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — hide the tab bar.", .{tab_bar_label}, 0),
+        },
+        .{
+            .cmd = .window_theme_ghostty,
+            .title = "Switch to Ghostty Appearance (Terminal Colors)",
+            .desc = "Tint the titlebar and tab bar using the active terminal color palette.",
+        },
+        .{
+            .cmd = .opacity_decrease,
+            .title = "Background Opacity: Decrease (-10%)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {d}% — make the terminal background more transparent.", .{opacity_pct}, 0),
+        },
+        .{
+            .cmd = .opacity_increase,
+            .title = "Background Opacity: Increase (+10%)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {d}% — make the terminal background more opaque.", .{opacity_pct}, 0),
+        },
+        .{
+            .cmd = .opacity_reset,
+            .title = "Background Opacity: Reset to 100% (Opaque)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {d}% — restore fully opaque terminal background.", .{opacity_pct}, 0),
+        },
+        .{
+            .cmd = .toggle_background_blur,
+            .title = "Background Blur: Toggle",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — toggle Windows DWM background blur behind transparent windows.", .{blur_label}, 0),
+        },
+        .{
+            .cmd = .toggle_scrollbar,
+            .title = "Scrollbar: Toggle Visibility",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — toggle the terminal scrollbar overlay.", .{scrollbar_label}, 0),
+        },
+        .{
+            .cmd = .cursor_style_block,
+            .title = "Cursor Style: Block",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — use a solid block cursor.", .{cursor_label}, 0),
+        },
+        .{
+            .cmd = .cursor_style_bar,
+            .title = "Cursor Style: Bar",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — use a vertical bar cursor.", .{cursor_label}, 0),
+        },
+        .{
+            .cmd = .cursor_style_underline,
+            .title = "Cursor Style: Underline",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — use an underline cursor.", .{cursor_label}, 0),
+        },
+        .{
+            .cmd = .cursor_style_block_hollow,
+            .title = "Cursor Style: Hollow Block",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — use a hollow block cursor.", .{cursor_label}, 0),
+        },
+        .{
+            .cmd = .toggle_cursor_blink,
+            .title = "Cursor Blink: Toggle",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — toggle blinking of the terminal cursor.", .{blink_label}, 0),
+        },
+        .{
+            .cmd = .toggle_focus_follows_mouse,
+            .title = "Splits: Toggle Focus Follows Mouse",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — focus splits automatically when moving the mouse.", .{ffm_label}, 0),
+        },
+        .{
+            .cmd = .toggle_split_focus_click_through,
+            .title = "Splits: Toggle Click-Through on Inactive Split",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — forward the click that focuses an inactive split.", .{click_through_label}, 0),
+        },
+        .{
+            .cmd = .toggle_unfocused_split_dimming,
+            .title = "Splits: Toggle Unfocused Split Dimming",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — dim inactive split panes for visual focus.", .{dim_label}, 0),
+        },
+        .{
+            .cmd = .toggle_copy_on_select,
+            .title = "Selection: Toggle Copy to Clipboard on Select",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — automatically copy selected text to the clipboard.", .{copy_sel_label}, 0),
+        },
+        .{
+            .cmd = .toggle_mouse_hide_while_typing,
+            .title = "Mouse: Toggle Hide While Typing",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — hide the mouse pointer while typing.", .{hide_mouse_label}, 0),
+        },
+        .{
+            .cmd = .toggle_window_step_resize,
+            .title = "Window: Toggle Step Resize (Snap to Cells)",
+            .desc = try std.fmt.allocPrintSentinel(arena, "Current: {s} — snap window resizing to terminal cell increments.", .{step_resize_label}, 0),
+        },
+    };
+
+    for (specs) |spec| {
+        try self.entries.append(alloc, .{
+            .title = spec.title,
+            .description = spec.desc,
+            .shortcut = null,
+            .kind = .{ .win32 = spec.cmd },
+        });
+    }
 }
 
 pub fn compareEntriesDefault(_: void, a: Entry, b: Entry) bool {
@@ -407,6 +680,10 @@ fn activateSelected(self: *CommandPalette) void {
                     };
                 }
             }
+        },
+        .win32 => |cmd| {
+            self.hide();
+            win.app.performWin32Command(cmd);
         },
     }
 }
@@ -682,4 +959,13 @@ test "CommandPalette compareEntriesDefault" {
         .sort_key = 2,
     };
     try testing.expect(compareEntriesDefault({}, a, b));
+}
+
+test "CommandPalette extra_win32_actions have non-empty titles" {
+    const testing = std.testing;
+    try testing.expect(extra_win32_actions.len >= 8);
+    for (extra_win32_actions) |spec| {
+        try testing.expect(spec.title.len > 0);
+        try testing.expect(spec.description.len > 0);
+    }
 }

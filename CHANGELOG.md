@@ -10,6 +10,7 @@ Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds 
 ### Added
 
 - **Vertical tabs on Windows**: Set `windows-tabs-location = left` or `right` for a native tab sidebar. `windows-vertical-tabs-width` controls its width; long lists scroll with the mouse wheel and keep the active tab visible.
+- **Expanded Command Palette options**: Switch vertical tabs (`Toggle Vertical Tabs`, `Vertical Sidebar (Left/Right)`, `Horizontal Bar (Top)`, wider/narrower sidebar, tab bar visibility) and toggle live runtime options (Ghostty terminal-colored window theme, background opacity/blur, scrollbar, cursor style/blink, focus-follows-mouse, split click-through, unfocused split dimming, copy-on-select, mouse hide-while-typing, window step resize, quick terminal, prompt navigation, and scrollback export) directly from `Ctrl+Shift+P`.
 - **Last active tab**: The `last_active_tab` action switches to the previously active tab and toggles between the two most recent tabs when repeated.
 - **Copy URL context action**: Right-click a detected URL or OSC 8 hyperlink and choose Copy URL without holding a link modifier.
 - **Split focus click-through (`split-focus-click-through`)**: Clicking an inactive split pane focuses it without sending that first click into the terminal by default; set to `true` to focus and click/select in one gesture.

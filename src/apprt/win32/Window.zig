@@ -1339,7 +1339,7 @@ pub fn toggleBackgroundOpacity(self: *Window) bool {
     return true;
 }
 
-fn syncSurfaceOpacity(self: *Window) void {
+pub fn syncSurfaceOpacity(self: *Window) void {
     const opacity = self.effectiveOpacity();
     for (self.tabs.items) |*tab| {
         var it = tab.tree.iterator();

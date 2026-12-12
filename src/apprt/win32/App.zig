@@ -77,6 +77,8 @@ quit_timer_active: bool = false,
 quitting: bool = false,
 color_scheme: apprt.ColorScheme = .light,
 window_theme_override: ?apprt.action.WindowTheme = null,
+last_vertical_tabs_location: Config.WindowsTabsLocation = .left,
+vertical_tabs_auto_shown_bar: bool = false,
 chrome: Window.Chrome = .{},
 com_initialized: bool = false,
 taskbar: taskbarpkg.State = .{},
@@ -113,6 +115,7 @@ pub fn init(
         .core_app = core_app,
         .config = config,
         .instance = instance,
+        .last_vertical_tabs_location = if (config.@"windows-tabs-location" == .right) .right else .left,
     };
 
     self.com_initialized = c.OleInitialize(null) >= 0;
@@ -490,6 +493,10 @@ fn reloadConfig(self: *App, target: apprt.Target, soft: bool) !void {
         var old = self.config;
         defer old.deinit();
         self.config = config;
+        self.vertical_tabs_auto_shown_bar = false;
+        if (self.config.@"windows-tabs-location" != .top) {
+            self.last_vertical_tabs_location = self.config.@"windows-tabs-location";
+        }
         log.info("reloaded config diagnostics={}", .{self.config._diagnostics.items().len});
         if (!self.config._diagnostics.empty()) {
             if (self.msg_hwnd) |hwnd| _ = c.PostMessageW(hwnd, WM_GHOSTTY_CONFIG_ERRORS, 0, 0);
@@ -985,6 +992,221 @@ fn confirmOpenUrl(self: *App, url: []const u8) bool {
     return confirmed and !self.quitting;
 }
 
+pub const Win32Command = enum {
+    toggle_vertical_tabs,
+    tabs_location_left,
+    tabs_location_right,
+    tabs_location_top,
+    vertical_tabs_wider,
+    vertical_tabs_narrower,
+    tab_bar_always,
+    tab_bar_auto,
+    tab_bar_never,
+    window_theme_ghostty,
+    opacity_decrease,
+    opacity_increase,
+    opacity_reset,
+    toggle_background_blur,
+    toggle_scrollbar,
+    cursor_style_block,
+    cursor_style_bar,
+    cursor_style_underline,
+    cursor_style_block_hollow,
+    toggle_cursor_blink,
+    toggle_focus_follows_mouse,
+    toggle_split_focus_click_through,
+    toggle_unfocused_split_dimming,
+    toggle_copy_on_select,
+    toggle_mouse_hide_while_typing,
+    toggle_window_step_resize,
+};
+
+pub fn nextVerticalTabsLocation(
+    current: Config.WindowsTabsLocation,
+    last_vertical: Config.WindowsTabsLocation,
+) Config.WindowsTabsLocation {
+    return switch (current) {
+        .top => if (last_vertical == .right) .right else .left,
+        .left, .right => .top,
+    };
+}
+
+pub fn adjustVerticalTabsWidth(current: u16, delta: i32) u16 {
+    const clamped: i32 = @intCast(std.math.clamp(current, 140, 480));
+    return @intCast(std.math.clamp(clamped + delta, 140, 480));
+}
+
+pub fn stepOpacity(current: f64, delta: f64) f64 {
+    const raw = std.math.clamp(current, 0.3, 1.0) + delta;
+    const rounded = @round(raw * 10.0) / 10.0;
+    return std.math.clamp(rounded, 0.3, 1.0);
+}
+
+fn applyTabsLocation(self: *App, location: Config.WindowsTabsLocation) void {
+    self.config.@"windows-tabs-location" = location;
+    if (location != .top) {
+        self.last_vertical_tabs_location = location;
+        if (self.config.@"window-show-tab-bar" != .always) {
+            self.vertical_tabs_auto_shown_bar = self.config.@"window-show-tab-bar" == .auto;
+            self.config.@"window-show-tab-bar" = .always;
+        }
+    } else if (self.vertical_tabs_auto_shown_bar) {
+        self.vertical_tabs_auto_shown_bar = false;
+        self.config.@"window-show-tab-bar" = .auto;
+    }
+    self.relayoutAllWindows();
+}
+
+fn relayoutAllWindows(self: *App) void {
+    for (self.windows.items) |w| w.relayout();
+}
+
+fn syncAllSurfaceConfigs(self: *App) void {
+    self.core_app.updateConfig(self, &self.config) catch |err| {
+        log.warn("failed to propagate config update err={}", .{err});
+    };
+}
+
+fn applyOpacityAndBackdrop(self: *App) void {
+    for (self.windows.items) |w| {
+        w.opaque_override = false;
+        w.applyBackdrop();
+        w.syncSurfaceOpacity();
+        if (w.hwnd) |hwnd| _ = c.InvalidateRect(hwnd, null, .FALSE);
+    }
+    self.syncAllSurfaceConfigs();
+}
+
+pub fn performWin32Command(self: *App, cmd: Win32Command) void {
+    switch (cmd) {
+        .toggle_vertical_tabs => {
+            const next = nextVerticalTabsLocation(
+                self.config.@"windows-tabs-location",
+                self.last_vertical_tabs_location,
+            );
+            self.applyTabsLocation(next);
+        },
+        .tabs_location_left => self.applyTabsLocation(.left),
+        .tabs_location_right => self.applyTabsLocation(.right),
+        .tabs_location_top => self.applyTabsLocation(.top),
+        .vertical_tabs_wider => {
+            self.config.@"windows-vertical-tabs-width" = adjustVerticalTabsWidth(
+                self.config.@"windows-vertical-tabs-width",
+                40,
+            );
+            if (self.config.@"windows-tabs-location" == .top) {
+                self.applyTabsLocation(self.last_vertical_tabs_location);
+            } else {
+                self.relayoutAllWindows();
+            }
+        },
+        .vertical_tabs_narrower => {
+            self.config.@"windows-vertical-tabs-width" = adjustVerticalTabsWidth(
+                self.config.@"windows-vertical-tabs-width",
+                -40,
+            );
+            if (self.config.@"windows-tabs-location" == .top) {
+                self.applyTabsLocation(self.last_vertical_tabs_location);
+            } else {
+                self.relayoutAllWindows();
+            }
+        },
+        .tab_bar_always => {
+            self.vertical_tabs_auto_shown_bar = false;
+            self.config.@"window-show-tab-bar" = .always;
+            self.relayoutAllWindows();
+        },
+        .tab_bar_auto => {
+            self.vertical_tabs_auto_shown_bar = false;
+            self.config.@"window-show-tab-bar" = .auto;
+            self.relayoutAllWindows();
+        },
+        .tab_bar_never => {
+            self.vertical_tabs_auto_shown_bar = false;
+            self.config.@"window-show-tab-bar" = .never;
+            self.relayoutAllWindows();
+        },
+        .window_theme_ghostty => {
+            self.window_theme_override = null;
+            self.config.@"window-theme" = .ghostty;
+            self.chrome = .init(&self.config, self.color_scheme, self.window_theme_override);
+            for (self.windows.items) |w| w.applyChrome(self.chrome);
+        },
+        .opacity_decrease => {
+            self.config.@"background-opacity" = stepOpacity(self.config.@"background-opacity", -0.1);
+            self.applyOpacityAndBackdrop();
+        },
+        .opacity_increase => {
+            self.config.@"background-opacity" = stepOpacity(self.config.@"background-opacity", 0.1);
+            self.applyOpacityAndBackdrop();
+        },
+        .opacity_reset => {
+            self.config.@"background-opacity" = 1.0;
+            self.applyOpacityAndBackdrop();
+        },
+        .toggle_background_blur => {
+            const enable = self.config.@"background-blur" == .false;
+            self.config.@"background-blur" = if (enable) .true else .false;
+            if (enable and self.config.@"background-opacity" >= 1.0) {
+                self.config.@"background-opacity" = 0.85;
+            }
+            self.applyOpacityAndBackdrop();
+        },
+        .toggle_scrollbar => {
+            self.config.scrollbar = if (self.config.scrollbar == .never) .system else .never;
+            for (self.core_app.surfaces.items) |s| {
+                s.overlay.refreshScrollbar();
+            }
+            self.syncAllSurfaceConfigs();
+        },
+        .cursor_style_block => {
+            self.config.@"cursor-style" = .block;
+            self.syncAllSurfaceConfigs();
+        },
+        .cursor_style_bar => {
+            self.config.@"cursor-style" = .bar;
+            self.syncAllSurfaceConfigs();
+        },
+        .cursor_style_underline => {
+            self.config.@"cursor-style" = .underline;
+            self.syncAllSurfaceConfigs();
+        },
+        .cursor_style_block_hollow => {
+            self.config.@"cursor-style" = .block_hollow;
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_cursor_blink => {
+            const cur = self.config.@"cursor-style-blink" orelse false;
+            self.config.@"cursor-style-blink" = !cur;
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_focus_follows_mouse => {
+            self.config.@"focus-follows-mouse" = !self.config.@"focus-follows-mouse";
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_split_focus_click_through => {
+            self.config.@"split-focus-click-through" = !self.config.@"split-focus-click-through";
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_unfocused_split_dimming => {
+            self.config.@"unfocused-split-opacity" = if (self.config.@"unfocused-split-opacity" < 1.0) 1.0 else 0.7;
+            for (self.core_app.surfaces.items) |s| s.overlay.layoutDim();
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_copy_on_select => {
+            self.config.@"copy-on-select" = if (self.config.@"copy-on-select" == .none) .clipboard else .none;
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_mouse_hide_while_typing => {
+            self.config.@"mouse-hide-while-typing" = !self.config.@"mouse-hide-while-typing";
+            self.syncAllSurfaceConfigs();
+        },
+        .toggle_window_step_resize => {
+            self.config.@"window-step-resize" = !self.config.@"window-step-resize";
+        },
+    }
+}
+
 pub fn performIpc(
     alloc: Allocator,
     target: apprt.ipc.Target,
@@ -1037,6 +1259,23 @@ pub fn showStartupError(err: anyerror) void {
     };
     wide_buf[wide_len] = 0;
     _ = c.MessageBoxW(null, wide_buf[0..wide_len :0].ptr, caption, c.MB_OK | c.MB_ICONERROR);
+}
+
+test "Win32Command helpers" {
+    const testing = std.testing;
+    try testing.expectEqual(Config.WindowsTabsLocation.left, nextVerticalTabsLocation(.top, .left));
+    try testing.expectEqual(Config.WindowsTabsLocation.right, nextVerticalTabsLocation(.top, .right));
+    try testing.expectEqual(Config.WindowsTabsLocation.left, nextVerticalTabsLocation(.top, .top));
+    try testing.expectEqual(Config.WindowsTabsLocation.top, nextVerticalTabsLocation(.left, .left));
+    try testing.expectEqual(Config.WindowsTabsLocation.top, nextVerticalTabsLocation(.right, .right));
+
+    try testing.expectEqual(@as(u16, 260), adjustVerticalTabsWidth(220, 40));
+    try testing.expectEqual(@as(u16, 480), adjustVerticalTabsWidth(460, 40));
+    try testing.expectEqual(@as(u16, 140), adjustVerticalTabsWidth(160, -40));
+
+    try testing.expectApproxEqAbs(@as(f64, 0.9), stepOpacity(1.0, -0.1), 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 0.3), stepOpacity(0.3, -0.1), 1e-6);
+    try testing.expectApproxEqAbs(@as(f64, 1.0), stepOpacity(0.95, 0.1), 1e-6);
 }
 
 test "isOpenGLError classifies WGL startup errors" {

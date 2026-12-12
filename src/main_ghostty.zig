@@ -105,7 +105,14 @@ pub fn main(minimal: std.process.Init.Minimal) !MainReturn {
 
     // Create our runtime app
     var app_runtime: apprt.App = undefined;
-    try app_runtime.init(app, .{});
+    app_runtime.init(app, .{}) catch |err| {
+        if (comptime build_config.app_runtime == .win32) {
+            std.log.err("failed to initialize Win32 app err={}", .{err});
+            apprt.App.showStartupError(err);
+            std.process.exit(1);
+        }
+        return err;
+    };
     defer app_runtime.terminate();
 
     // Since - by definition - there are no surfaces when first started, the

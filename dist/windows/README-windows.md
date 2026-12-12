@@ -9,9 +9,11 @@ work, but see [Known issues](#known-issues) before relying on it.
 
 - Windows 11 (x86_64). Windows 10 (1809+) is supported via the bundled ConPTY runtime.
 - A GPU and driver that provide **OpenGL 4.3** (any current NVIDIA, AMD, or
-  Intel driver), or DirectX 11 + Microsoft WARP software fallback
-  (`GHOSTTY_WIN32_PRESENTER=d3d11|warp`) for virtual machines and Remote
-  Desktop sessions.
+  Intel driver). On GPU-less virtual machines, Azure Virtual Desktop, and
+  Remote Desktop sessions without a hardware OpenGL 4.3 driver, release builds
+  automatically fall back to the bundled Mesa3D runtime in `bin\mesa\`
+  (using DirectX 12 / Microsoft WARP or LLVMpipe) without affecting hardware
+  GPU systems.
 
 ## Portable zip
 
@@ -223,11 +225,17 @@ the same build, so keep it if you build Ghostty yourself.
 
 Platform limitations:
 
-- **Remote desktop and virtual machines.** When running in an environment
-  without hardware OpenGL 4.3 (RDP sessions using the Microsoft Basic Render
-  Driver or GPU-less VMs), Ghostty activates its DirectX 11 / Microsoft WARP
-  presenter (`src/renderer/opengl/d3d11_presenter.zig`, configurable via
-  `GHOSTTY_WIN32_PRESENTER=d3d11|warp`).
+- **Remote desktop and virtual machines.** Release packages bundle Mesa3D
+  (`opengl32.dll`, `libgallium_wgl.dll`, `dxil.dll`) in `bin\mesa\`. At startup
+  Anitty probes the system OpenGL driver first so desktop/laptop GPUs use
+  native hardware OpenGL; if the system only exposes GDI Generic OpenGL 1.1 or
+  lacks OpenGL 4.3 Core, Anitty automatically loads `bin\mesa\opengl32.dll`
+  (rendering via D3D12/WARP or LLVMpipe). Set `ANITTY_OPENGL_DRIVER=mesa` or
+  `ANITTY_OPENGL_DRIVER=system` to override auto-detection, or
+  `GHOSTTY_WIN32_PRESENTER=d3d11|warp` to select the optional DXGI swapchain
+  presenter (`src/renderer/opengl/d3d11_presenter.zig`). When building from
+  source without `make-zip.ps1`, copy Mesa3D into `bin\mesa\` or install the
+  Microsoft OpenCL/OpenGL Compatibility Pack on GPU-less VMs.
 - **OSC 52 clipboard read** does not work: ConPTY does not forward the
   query to the terminal. OSC 52 clipboard writes work.
 - **`copy-on-select = primary`** copies selections to the internal Win32
@@ -314,6 +322,17 @@ The installer packages whatever `bin\` holds in the staged tree. Version
 1.25 or newer is needed for correct resizing: older versions do not
 resynchronise the cursor with the terminal after a resize. For a dev
 build, copy the two files into `zig-out\bin`.
+
+### Bundled Mesa3D fallback
+
+On `x86_64`, `make-zip.ps1` also downloads a pinned, SHA-256-verified build of
+Mesa3D (`pal1000/mesa-dist-win`) and stages `opengl32.dll`,
+`libgallium_wgl.dll`, and `dxil.dll` into `bin\mesa\`. Keeping Mesa3D in
+`bin\mesa\` instead of `bin\` ensures hardware NVIDIA/AMD/Intel drivers are
+still preferred on desktop systems while GPU-less VMs and RDP sessions
+automatically fall back to Mesa3D on first launch. Use `-MesaVersion <v>` to
+select another release, `-MesaDir <dir>` to use local DLLs, or `-NoMesa` to
+omit the fallback from a local dev package.
 
 ## Updating
 

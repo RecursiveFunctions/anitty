@@ -15,7 +15,13 @@ param(
 
     [string]$ConptyVersion = "1.25.260710002-preview",
 
-    [string]$ConptyDir
+    [string]$ConptyDir,
+
+    [switch]$NoMesa,
+
+    [string]$MesaVersion = "26.3.1",
+
+    [string]$MesaDir
 )
 
 $ErrorActionPreference = "Stop"
@@ -108,6 +114,62 @@ if ($ConptyDir) {
         $src = Join-Path $ConptyDir $f
         if (-not (Test-Path $src)) { throw "missing $src" }
         Copy-Item $src (Join-Path $root "bin")
+    }
+}
+
+if (-not $NoMesa -and -not $MesaDir -and $Arch -eq "x86_64") {
+    $pinnedMesa = @{ "26.3.1" = "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1" }
+    $mesaArchive = Join-Path $OutDir "mesa3d-$MesaVersion-release-msvc.7z"
+    $mesaCache = Join-Path $OutDir "mesa-$MesaVersion-x64"
+    if (-not (Test-Path $mesaArchive)) {
+        $mesaUrl = "https://github.com/pal1000/mesa-dist-win/releases/download/$MesaVersion/mesa3d-$MesaVersion-release-msvc.7z"
+        Write-Output "fetching Mesa3D fallback: $mesaUrl"
+        Invoke-WebRequest -UseBasicParsing -OutFile $mesaArchive $mesaUrl
+    }
+    $mesaHash = (Get-FileHash -Algorithm SHA256 $mesaArchive).Hash.ToLowerInvariant()
+    if ($pinnedMesa.ContainsKey($MesaVersion) -and $pinnedMesa[$MesaVersion] -ne $mesaHash) {
+        Remove-Item -Force $mesaArchive
+        throw "SHA256 mismatch for $mesaArchive ($mesaHash)"
+    }
+    $mesaFiles = @("opengl32.dll", "libgallium_wgl.dll", "dxil.dll")
+    $needExtract = $false
+    foreach ($f in $mesaFiles) {
+        if (-not (Test-Path (Join-Path $mesaCache $f))) { $needExtract = $true; break }
+    }
+    if ($needExtract) {
+        $mesaTmp = Join-Path $OutDir "mesa-extract-$MesaVersion"
+        if (Test-Path $mesaTmp) { Remove-Item -Recurse -Force $mesaTmp }
+        New-Item -ItemType Directory -Force $mesaTmp | Out-Null
+        $extracted = $false
+        $tarExe = Get-Command tar.exe -ErrorAction SilentlyContinue
+        if ($tarExe) {
+            & $tarExe.Source -xf $mesaArchive -C $mesaTmp x64/opengl32.dll x64/libgallium_wgl.dll x64/dxil.dll
+            if ($LASTEXITCODE -eq 0) { $extracted = $true }
+        }
+        if (-not $extracted) {
+            $sevenZip = Get-Command 7z.exe -ErrorAction SilentlyContinue
+            if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) {
+                $sevenZip = Get-Item "C:\Program Files\7-Zip\7z.exe"
+            }
+            if (-not $sevenZip) { throw "could not extract $mesaArchive; neither tar.exe nor 7z.exe succeeded" }
+            & $sevenZip.FullName x -y "-o$mesaTmp" $mesaArchive x64/opengl32.dll x64/libgallium_wgl.dll x64/dxil.dll | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "7z failed to extract $mesaArchive" }
+        }
+        New-Item -ItemType Directory -Force $mesaCache | Out-Null
+        foreach ($f in $mesaFiles) {
+            Copy-Item (Join-Path $mesaTmp "x64\$f") $mesaCache -Force
+        }
+        Remove-Item -Recurse -Force $mesaTmp
+    }
+    $MesaDir = $mesaCache
+    Write-Output "mesa: pal1000/mesa-dist-win $MesaVersion sha256=$mesaHash"
+}
+if ($MesaDir) {
+    $mesaDest = New-Item -ItemType Directory -Force (Join-Path $root "bin\mesa")
+    foreach ($f in @("opengl32.dll", "libgallium_wgl.dll", "dxil.dll")) {
+        $src = Join-Path $MesaDir $f
+        if (-not (Test-Path $src)) { throw "missing $src" }
+        Copy-Item $src $mesaDest
     }
 }
 

@@ -41,6 +41,18 @@ NuGet package, built from [microsoft/terminal](https://github.com/microsoft/term
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
+## Mesa3D (`bin/mesa/opengl32.dll`, `bin/mesa/libgallium_wgl.dll`, `bin/mesa/dxil.dll`)
+
+Release builds bundle Mesa3D for Windows from
+[pal1000/mesa-dist-win](https://github.com/pal1000/mesa-dist-win) in `bin/mesa/`
+as an automatic fallback for virtual machines and Remote Desktop sessions that
+do not provide a hardware OpenGL 4.3 driver. Mesa3D is built from
+[Mesa](https://www.mesa3d.org/) (primarily MIT License; see
+https://docs.mesa3d.org/license.html). `dxil.dll` is the Microsoft DirectX
+Shader Compiler DXIL validator from
+[microsoft/DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler)
+(University of Illinois Open Source License).
+
 ## Embedded fonts
 
 `anitty.exe` embeds fonts that Ghostty ships with (including JetBrains

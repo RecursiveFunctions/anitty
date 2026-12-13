@@ -274,7 +274,7 @@ jobs:
                 }
               }
             }
-            $notes = "Anitty $env:VERSION, an unofficial native Win32 terminal emulator forked from [Ghostty](https://github.com/ghostty-org/ghostty).`n`n**Install:** download ``Anitty-Windows-Setup-x64-avx2.exe`` (recommended for 2013+ AVX2 CPUs) or ``Anitty-Windows-Setup-x64.exe`` (baseline compatibility) and run it (per-user, no admin needed).`n**Portable:** unzip ``Anitty-Windows-x64-avx2.zip`` or ``Anitty-Windows-x64.zip`` and run ``anitty\bin\anitty.exe``.`n**In-App Update:** run ``Check for Updates`` from the Command Palette (``ctrl+shift+p``) to automatically download (choosing ``-avx2`` on AVX2 CPUs), SHA-256 verify, and install updates.`n`n$signingNotice`n`n### SHA-256 Checksums`n``````text`n$sums`n```````"
+            $notes = "Anitty $env:VERSION, an unofficial native Win32 terminal emulator forked from [Ghostty](https://github.com/ghostty-org/ghostty).`n`n**Install:** download ``Anitty-Windows-Setup-x64-avx2.exe`` (recommended for 2013+ AVX2 CPUs) or ``Anitty-Windows-Setup-x64.exe`` (baseline compatibility) and run it (per-user, no admin needed).`n**Portable:** unzip ``Anitty-Windows-x64-avx2.zip`` or ``Anitty-Windows-x64.zip`` and run ``anitty\bin\anitty.exe``.`n**In-App Update:** run ``Check for Updates`` from the Command Palette (``ctrl+shift+p``) to automatically download (choosing ``-avx2`` on AVX2 CPUs), SHA-256 verify, and install updates.`n`n$signingNotice`n`n### SHA-256 Checksums`n``````text`n$sums`n``````"
 
             if ($changelogSection) {
               $notes = $notes.Replace("`n`n$signingNotice", "`n`n### Recent Changes`n`n$changelogSection`n`n$signingNotice")

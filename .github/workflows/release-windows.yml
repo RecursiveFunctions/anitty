@@ -268,7 +268,8 @@ jobs:
               foreach ($s in $sections) {
                 $body = ($s.Body -join "`n").Trim()
                 if ($body) {
-                  $changelogSection = "### $($s.Heading)`n`n$body"
+                  $heading = if ($s.Heading -match '^\[?Unreleased\]?$') { "[$env:VERSION]" } else { $s.Heading }
+                  $changelogSection = "### $heading`n`n$body"
                   break
                 }
               }

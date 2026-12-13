@@ -17,11 +17,13 @@ work, but see [Known issues](#known-issues) before relying on it.
 
 ## Portable zip
 
-Extract `anitty-<version>-windows-x86_64.zip` anywhere and run
-`anitty\bin\anitty.exe`. Keep the folder layout intact: Anitty finds its
-themes, shell integration and terminfo by walking up from `bin\` to
-`share\ghostty` (it looks for `share\terminfo\ghostty.terminfo`). Setting
-`GHOSTTY_RESOURCES_DIR` overrides the lookup.
+Extract `Anitty-Windows-x64-avx2.zip` (recommended for 2013+ AVX2 CPUs) or
+`Anitty-Windows-x64.zip` anywhere and run `anitty\bin\anitty.exe` (local
+`make-zip.ps1` builds name the archive `anitty-<version>-windows-x86_64.zip`).
+Keep the folder layout intact: Anitty finds its themes, shell integration and
+terminfo by walking up from `bin\` to `share\ghostty` (it looks for
+`share\terminfo\ghostty.terminfo`). Setting `GHOSTTY_RESOURCES_DIR` overrides
+the lookup.
 
 ```
 anitty\
@@ -65,18 +67,18 @@ foreach ($key in "Directory\shell", "Directory\Background\shell", "Drive\shell")
 
 ## Installer
 
-`anitty-<version>-windows-x86_64-setup.exe` installs per user into
-`%LOCALAPPDATA%\Programs\Anitty` without UAC. It creates a Start menu
-shortcut carrying the AppUserModelID `dev.recursivefunctions.anitty` and, unless
-the task is unticked, an "Open Anitty here" entry on the folder, folder
-background and drive context menus. An all-users install into
-`Program Files` is available from the elevation dialog or with
-`/ALLUSERS`.
+`Anitty-Windows-Setup-x64-avx2.exe` (or `Anitty-Windows-Setup-x64.exe`, named
+`anitty-<version>-windows-x86_64-setup.exe` for local `ISCC.exe` builds)
+installs per user into `%LOCALAPPDATA%\Programs\Anitty` without UAC. It creates
+a Start menu shortcut carrying the AppUserModelID `dev.recursivefunctions.anitty`
+and, unless the task is unticked, an "Open Anitty here" entry on the folder,
+folder background and drive context menus. An all-users install into
+`Program Files` is available from the elevation dialog or with `/ALLUSERS`.
 
 Silent install and uninstall:
 
 ```
-anitty-<version>-windows-x86_64-setup.exe /VERYSILENT /CURRENTUSER [/DIR="C:\path"] [/TASKS="contextmenu"]
+Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER [/DIR="C:\path"] [/TASKS="contextmenu"]
 "%LOCALAPPDATA%\Programs\Anitty\unins000.exe" /VERYSILENT
 ```
 
@@ -89,7 +91,7 @@ top-level Windows 11 menu requires a packaged (MSIX) app.
 
 ## Configuration
 
-The configuration file is `%APPDATA%\ghostty\config.ghostty`. Ghostty
+The configuration file is `%APPDATA%\ghostty\config.ghostty`. Anitty
 creates it with a commented template on first run. A file named `config`
 in the same folder is also read. `XDG_CONFIG_HOME`, if set, takes
 precedence over `%APPDATA%`. Older builds used `%LOCALAPPDATA%\ghostty`;
@@ -98,8 +100,8 @@ files there are still read when nothing exists in `%APPDATA%\ghostty`.
 `ctrl+,` opens the file (with the `.ghostty` file association if there is
 one, otherwise `%VISUAL%`, `%EDITOR%` or Notepad) and `ctrl+shift+,`
 reloads it. Errors are shown in a dialog at startup and on reload.
-`ghostty +validate-config` checks the file from a console, and
-`ghostty +show-config --default --docs` prints every option with its
+`anitty +validate-config` checks the file from a console, and
+`anitty +show-config --default --docs` prints every option with its
 documentation.
 
 All options are documented on the
@@ -108,7 +110,7 @@ apply to macOS or GTK are ignored.
 
 ## Shells
 
-Without a `command` setting Ghostty starts the first of:
+Without a `command` setting Anitty starts the first of:
 
 1. `pwsh.exe` (PowerShell 7) if it is on `PATH`,
 2. Windows PowerShell 5.1
@@ -121,20 +123,20 @@ write paths with forward slashes (`command = C:/msys64/usr/bin/fish.exe -l`)
 or use the `direct:` prefix.
 
 Shells see `TERM=xterm-256color` locally. When connecting to remote hosts via
-`ghostty +ssh` (or via `ssh` in PowerShell, Bash, Zsh, Fish, Elvish, or Nushell
-with `shell-integration-features = ssh-env,ssh-terminfo`), Ghostty automatically
+`anitty +ssh` (or via `ssh` in PowerShell, Bash, Zsh, Fish, Elvish, or Nushell
+with `shell-integration-features = ssh-env,ssh-terminfo`), Anitty automatically
 compiles and caches the `xterm-ghostty` terminfo entry on the remote machine.
 
 Shell integration is injected automatically for PowerShell 7, Windows
 PowerShell 5.1 and `cmd.exe`. PowerShell gets prompt marks, exit codes,
 working directory reporting (new tabs and splits open in the same folder)
 and titles; `cmd.exe` gets prompt marks only. See
-`src/shell-integration/README.md` in the Ghostty source for details and for
+`src/shell-integration/README.md` in the Anitty source for details and for
 loading it manually. Set `shell-integration = none` to turn it off.
 
 ## Keybindings
 
-The defaults match Ghostty on Linux. The most used ones:
+The defaults match Ghostty on Linux (except fullscreen, which uses `f11`). The most used ones:
 
 | Keys                            | Action                |
 | ------------------------------- | --------------------- |
@@ -144,18 +146,18 @@ The defaults match Ghostty on Linux. The most used ones:
 | `ctrl+shift+t`                  | New tab               |
 | `ctrl+shift+n`                  | New window            |
 | `ctrl+shift+w`                  | Close tab             |
-| `alt+1` … `alt+8`, `alt+9`      | Go to tab N, last tab |
+| `alt+1` ... `alt+8`, `alt+9`    | Go to tab N, last tab |
 | `ctrl+tab`, `ctrl+pgdn`         | Next tab              |
 | `ctrl+shift+o` / `ctrl+shift+e` | Split right / down    |
 | `ctrl+alt+arrow`                | Move between splits   |
-| `ctrl+enter`                    | Toggle fullscreen     |
+| `f11`                           | Toggle fullscreen     |
 | `ctrl+shift+q`                  | Quit                  |
 
-`ghostty +list-keybinds --default` prints the full list.
+`anitty +list-keybinds --default` prints the full list.
 
 ## Logs
 
-Ghostty is a GUI program, so it has no console of its own. To capture its
+Anitty is a GUI program, so it has no console of its own. To capture its
 log, start it with standard error redirected to a file. From PowerShell:
 
 ```powershell
@@ -175,7 +177,7 @@ on (see "Logging" in `HACKING.md`).
 
 ## Crash reports
 
-When Ghostty crashes it writes a minidump (`.dmp`) to
+When Anitty crashes it writes a minidump (`.dmp`) to
 `%LOCALAPPDATA%\ghostty\crash` (or `%XDG_STATE_HOME%\ghostty\crash` when
 `XDG_STATE_HOME` is set). A Zig panic also writes a `.txt` file with the
 panic message next to the dump. Nothing is sent anywhere.
@@ -183,12 +185,12 @@ panic message next to the dump. Nothing is sent anywhere.
 List the reports from a console:
 
 ```
-ghostty +crash-report
+anitty +crash-report
 ```
 
 When reporting a crash, attach the `.dmp` (and `.txt`, if present) and
-say which build you ran. Dumps are symbolised with the `ghostty.pdb` from
-the same build, so keep it if you build Ghostty yourself.
+say which build you ran. Dumps are symbolised with the `anitty.pdb` from
+the same build, so keep it if you build Anitty yourself.
 
 > [!WARNING]
 >
@@ -198,34 +200,34 @@ the same build, so keep it if you build Ghostty yourself.
 
 ## Troubleshooting
 
-- **SmartScreen warns about the installer or `ghostty.exe`.** If a build was
+- SmartScreen warns about the installer or `anitty.exe`. If a build was
   produced without a public CA certificate attached (see
   [Code signing policy](#code-signing-policy)),
   choose "More info", then "Run anyway".
-- **Ghostty exits at start or shows no window.** Capture a log (see
-  [Logs](#logs)) and look for OpenGL errors. Ghostty needs OpenGL 4.3; update
+- Anitty exits at start or shows no window. Capture a log (see
+  [Logs](#logs)) and look for OpenGL errors. Anitty needs OpenGL 4.3; update
   the GPU driver, or see the remote desktop entry under
   [Known issues](#known-issues).
-- **Themes or shell integration are missing.** The `share` folder is not
-  where Ghostty expects it. Keep the zip layout intact or set
+- Themes or shell integration are missing. The `share` folder is not
+  where Anitty expects it. Keep the zip layout intact or set
   `GHOSTTY_RESOURCES_DIR` to the `share\ghostty` folder.
-  `ghostty +list-themes` is a quick check.
-- **A font is not found.** `ghostty +list-fonts` lists the families
-  Ghostty sees, from both the system and the per-user font folders.
-- **`ghostty +new-tab` or `+new-window` does nothing or opens a separate
-  instance.** The command talks to a running Ghostty with the same `class`.
-  It cannot reach a Ghostty running elevated ("as administrator") from a
+  `anitty +list-themes` is a quick check.
+- A font is not found. `anitty +list-fonts` lists the families
+  Anitty sees, from both the system and the per-user font folders.
+- `anitty +new-tab` or `+new-window` does nothing or opens a separate
+  instance. The command talks to a running Anitty with the same `class`.
+  It cannot reach an Anitty running elevated ("as administrator") from a
   non-elevated console, and the reverse.
-- **Ctrl+C does not interrupt programs.** This happens when Ghostty itself
+- Ctrl+C does not interrupt programs. This happens when Anitty itself
   was started by a process that ignores Ctrl+C; the setting is inherited
-  by the shell. Start Ghostty from the Start menu, Explorer or a normal
+  by the shell. Start Anitty from the Start menu, Explorer or a normal
   shell.
 
 ## Known issues
 
 Platform limitations:
 
-- **Remote desktop and virtual machines.** Release packages bundle Mesa3D
+- Remote desktop and virtual machines. Release packages bundle Mesa3D
   (`opengl32.dll`, `libgallium_wgl.dll`, `dxil.dll`) in `bin\mesa\`. At startup
   Anitty probes the system OpenGL driver first so desktop/laptop GPUs use
   native hardware OpenGL; if the system only exposes GDI Generic OpenGL 1.1 or
@@ -236,39 +238,39 @@ Platform limitations:
   presenter (`src/renderer/opengl/d3d11_presenter.zig`). When building from
   source without `make-zip.ps1`, copy Mesa3D into `bin\mesa\` or install the
   Microsoft OpenCL/OpenGL Compatibility Pack on GPU-less VMs.
-- **OSC 52 clipboard read** does not work: ConPTY does not forward the
+- OSC 52 clipboard read does not work because ConPTY does not forward the
   query to the terminal. OSC 52 clipboard writes work.
-- **`copy-on-select = primary`** copies selections to the internal Win32
+- `copy-on-select = primary` copies selections to the internal Win32
   selection buffer (pasted with `shift+ins` or middle-click); set
   `copy-on-select = clipboard` to also copy selections to the Windows
   system clipboard (`CF_UNICODETEXT` + `CF_HTML`).
-- **win32-input-mode** (`CSI ? 9001 h`), which ConPTY requests at startup,
+- `win32-input-mode` (`CSI ? 9001 h`), which ConPTY requests at startup,
   is not supported. Input is sent as VT sequences instead.
-- **Elevated and non-elevated instances** cannot talk to each other
+- Elevated and non-elevated instances cannot talk to each other
   (`+new-tab`, `+new-window`), because Windows blocks the message from a
   lower integrity level.
-- **Secure Input (`toggle_secure_input` / `auto-secure-input`)** excludes the
-  Ghostty window from screen capture and recording via
+- Secure Input (`toggle_secure_input` / `auto-secure-input`) excludes the
+  Anitty window from screen capture and recording via
   `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` and displays a lock
   indicator, though user-mode Win32 processes cannot block same-integrity-level
   `WH_KEYBOARD_LL` hooks without `uiAccess="true"`.
-- The "Open Ghostty here" entry only appears under "Show more options".
-- **Resizing without the bundled ConPTY** (`conpty.dll` and
-  `OpenConsole.exe` missing from the `bin` folder) loses lines at the top
-  and can garble the prompt, because the inbox console host repaints the
-  screen after every resize. See "Bundled ConPTY" below.
+- The "Open Anitty here" entry only appears under "Show more options".
+- Resizing without the bundled ConPTY (`conpty.dll` and `OpenConsole.exe`
+  missing from the `bin` folder) loses lines at the top and can garble the
+  prompt, because the inbox console host repaints the screen after every
+  resize. See [Bundled ConPTY](#bundled-conpty) below.
 
 Not implemented yet:
 
-- **IME** (Japanese, Chinese, Korean input): implemented, including the
+- IME (Japanese, Chinese, Korean input) is implemented, including the
   candidate window at the cursor, but not yet verified with a real IME.
   Reports are welcome.
-- **Color emoji** use the bundled Noto Color Emoji font. Segoe UI Emoji
+- Color emoji use the bundled Noto Color Emoji font. Segoe UI Emoji
   (COLR color font) is found but renders in grayscale if selected.
-- **OSC 8 links** open only `http`, `https`, `mailto` and local `file`
+- OSC 8 links open only `http`, `https`, `mailto` and local `file`
   URLs (folders and non-executable files); other schemes are refused.
 - `.fon` bitmap fonts are not listed.
-- No winget package yet (see [Roadmap](#roadmap)). Only x86_64 builds are produced.
+- No winget package yet. Only x86_64 builds are produced.
 
 ## Building a release
 
@@ -342,16 +344,11 @@ Open the Command Palette (`ctrl+shift+p`) and run **Check for Updates**. When a 
 
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-- **Committers and reviewers:** [`@RecursiveFunctions`](https://github.com/RecursiveFunctions)
-- **Approvers:** [`@RecursiveFunctions`](https://github.com/RecursiveFunctions)
-- **Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+- Committers and reviewers: [`@RecursiveFunctions`](https://github.com/RecursiveFunctions)
+- Approvers: [`@RecursiveFunctions`](https://github.com/RecursiveFunctions)
+- Privacy policy: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
 ## Credits
 
 - Upstream terminal core: [`ghostty-org/ghostty`](https://github.com/ghostty-org/ghostty) by Mitchell Hashimoto and contributors.
 - Initial Win32 runtime (`src/apprt/win32/`), WGL setup, and packaging scripts: [`phalladar/ghostty-windows`](https://github.com/phalladar/ghostty-windows) by Josh Auriemma.
-- Per [`AI_POLICY.md`](../../AI_POLICY.md), AI assistance was used for:
-  - Zig 0.17 rebase
-  - CI release pipeline
-  - Additional Win32 features (search overlay, command palette, tab overview, quick terminal, global hotkeys, DWM backdrop/transparency, unfocused split dimming, terminal inspector)
-- Tools: [`Kilo Code`](https://github.com/Kilo-Org/kilocode), plus home-grown grass-fed free-range gluten-free local LLMs in a homelab. Human review, builds, and testing throughout.

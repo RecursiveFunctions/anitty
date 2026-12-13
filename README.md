@@ -29,22 +29,15 @@
 
 ## Recent Changes
 
-Unreleased — Upstream Ghostty sync, split click-through, and Windows CLI/VT fixes:
+[`1.4.1-windows.19238.g1ef18ec`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.19238.g1ef18ec) (Dec 12, 2026):
 
-- Added `split-focus-click-through` on Windows (first click on an inactive split focuses it without sending an accidental terminal click unless enabled) and wired `anitty +toggle-quick-terminal` over Windows IPC.
-- Closing a tab or split now skips the confirmation prompt when a shell doesn't emit prompt markers (like plain `cmd.exe`), while still confirming active commands under shell integration.
-- Fixed resize/reflow crashes on multi-page wrapped lines, kept soft-wrapped URLs and wide characters intact during scroll-region edits (such as in vim), and fixed skin-tone emoji width and color font selection.
-- Stripped trailing punctuation from clickable file paths, restricted HTML export links to safe URL schemes, cut stale keypress redraws, improved `+ssh` tunnel/command handling, and fixed MSVC `libghostty-vt` builds.
-- Windows release CI now auto-publishes on code pushes to `windows`, skips already-released commits, and embeds the latest `CHANGELOG.md` section.
+- Added vertical tabs (`windows-tabs-location = left` or `right`), expanded Command Palette toggles (`Ctrl+Shift+P`), `last_active_tab`, right-click Copy URL, `split-focus-click-through`, and `anitty +toggle-quick-terminal`.
+- Sped up startup font prewarming and UI painting, and bundled Mesa3D fallback in `bin\mesa\` so GPU-less VMs and RDP sessions launch without hardware OpenGL 4.3.
+- Skipped close confirmation prompts for plain shells without active running commands, fixed multi-page reflow and scroll-region wrapping, fixed skin-tone emoji width, and restricted HTML export links to safe URL schemes.
 
-Previous — [`1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033) (Nov 17, 2026) — Discord/upstream bugfixes after `3fb0cc4dd`:
+Previous: [`1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033) (Nov 17, 2026):
 
-- Clear stuck right-click / context-menu mouse state so tmux and other mouse-mode apps stop seeing a held right button.
-- Command Palette and Tab Overview no longer stack; overlays refresh or close when tabs and surfaces change; UI chrome follows OSC 10/11 colors.
-- `window-width` / `window-height` account for the tab bar on first launch and when only one dimension is set.
-- OpenGL frame export is top-row-first; color emoji alpha blending fixed (OpenGL + Metal).
-- HarfBuzz no longer blanks a whole row when a fallback face fails to load; scrollback search pruning is much cheaper on large match sets.
-- libghostty-vt snapshots keep `pending_wrap` and `semantic_prompt` correct under `DECSLRM` left/right margins.
+- Fixed stuck right-click state after dismissing the context menu, stacked overlays, initial tab-bar window sizing, OpenGL export orientation, color emoji alpha blending, and fallback font blanking.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -54,28 +47,28 @@ Grab the latest build from the [Releases page](https://github.com/RecursiveFunct
 
 ### Installer
 
-Run `Anitty-Windows-Setup-x64.exe`. It installs per-user into `%LOCALAPPDATA%\Programs\Anitty` without requiring admin rights, adds a Start menu shortcut, and optionally adds **"Open Anitty here"** to the Explorer context menu.
+Run `Anitty-Windows-Setup-x64-avx2.exe` (recommended for 2013+ AVX2 CPUs) or `Anitty-Windows-Setup-x64.exe` (baseline compatibility). It installs per-user into `%LOCALAPPDATA%\Programs\Anitty` without requiring admin rights, adds a Start menu shortcut, and optionally adds **"Open Anitty here"** to the Explorer context menu.
 
 ```powershell
 # Silent install / uninstall
-Anitty-Windows-Setup-x64.exe /VERYSILENT /CURRENTUSER [/DIR="C:\path"] [/TASKS="contextmenu"]
+Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER [/DIR="C:\path"] [/TASKS="contextmenu"]
 "%LOCALAPPDATA%\Programs\Anitty\unins000.exe" /VERYSILENT
 ```
 
 ### Portable zip
 
-Extract `Anitty-Windows-x64.zip` anywhere and run `anitty\bin\anitty.exe`. Keep the folder structure intact so Anitty can find its bundled `conpty.dll`, themes, shell integration scripts, and terminfo under `share\`.
+Extract `Anitty-Windows-x64-avx2.zip` (or `Anitty-Windows-x64.zip`) anywhere and run `anitty\bin\anitty.exe`. Keep the folder structure intact so Anitty can find its bundled `conpty.dll`, themes, shell integration scripts, and terminfo under `share\`.
 
 ### Updating
 
-Open the Command Palette (`ctrl+shift+p`) and run **Check for Updates** to download, verify (`SHA256SUMS.txt`), and install the latest release in place.
+Open the Command Palette (`ctrl+shift+p`) and run **Check for Updates** to download (automatically choosing `-avx2` on AVX2 CPUs), verify (`SHA256SUMS.txt`), and install the latest release in place.
 
 ## Configuration
 
 Anitty reads `%APPDATA%\ghostty\config.ghostty` (or `%APPDATA%\ghostty\config`) for full configuration compatibility and creates a commented template on first run. If `XDG_CONFIG_HOME` is set, it takes precedence.
 
-- `ctrl+,` — open config in your default editor
-- `ctrl+shift+,` — reload config
+- `ctrl+,` opens the config in your default editor
+- `ctrl+shift+,` reloads config
 - Full option reference: [ghostty.org/docs/config](https://ghostty.org/docs/config)
 
 Windows-only tab layout options:
@@ -83,7 +76,7 @@ Windows-only tab layout options:
 ```ini
 # top (default), left, or right
 windows-tabs-location = left
-# Sidebar width in logical pixels, clamped to 140–480
+# Sidebar width in logical pixels, clamped to 140-480
 windows-vertical-tabs-width = 220
 ```
 
@@ -110,14 +103,14 @@ command = C:/msys64/usr/bin/fish.exe -l
 | `ctrl+shift+t`                  | New tab                    |
 | `ctrl+shift+n`                  | New window                 |
 | `ctrl+shift+w`                  | Close surface / tab        |
-| `alt+1` … `alt+8`, `alt+9`      | Switch to tab N / last tab |
+| `alt+1` ... `alt+8`, `alt+9`    | Switch to tab N / last tab |
 | `ctrl+tab` / `ctrl+shift+tab`   | Next / previous tab        |
 | `ctrl+shift+o` / `ctrl+shift+e` | Split right / split down   |
 | `ctrl+alt+arrow`                | Focus adjacent split       |
 | `ctrl+shift+p`                  | Command Palette            |
 | `ctrl+shift+f`                  | Search scrollback          |
 | `ctrl+shift+i`                  | Terminal Inspector         |
-| `ctrl+enter` / `alt+enter`      | Toggle fullscreen          |
+| `f11`                           | Toggle fullscreen          |
 | `ctrl+shift+q`                  | Quit                       |
 
 Run `anitty +list-keybinds --default` from a console for the complete list.
@@ -143,14 +136,9 @@ For logs, crash dumps, bundled ConPTY details, [code signing policy](dist/window
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT, see [`LICENSE`](LICENSE).
 
 ## Credits
 
 - Upstream terminal core: [`ghostty-org/ghostty`](https://github.com/ghostty-org/ghostty) by Mitchell Hashimoto and contributors.
 - Initial Win32 runtime (`src/apprt/win32/`), WGL setup, and packaging scripts: [`phalladar/ghostty-windows`](https://github.com/phalladar/ghostty-windows) by Josh Auriemma.
-- Per [`AI_POLICY.md`](AI_POLICY.md), AI assistance was used for:
-  - Zig 0.17 rebase
-  - CI release pipeline
-  - Additional Win32 features (search overlay, command palette, tab overview, quick terminal, global hotkeys, DWM backdrop/transparency, unfocused split dimming, terminal inspector)
-- Tools: [`Kilo Code`](https://github.com/Kilo-Org/kilocode), plus home-grown grass-fed free-range gluten-free local LLMs in a homelab. Human review, builds, and testing throughout.

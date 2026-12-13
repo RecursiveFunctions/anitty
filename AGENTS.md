@@ -45,7 +45,9 @@ A file for [guiding coding agents](https://agents.md/).
 - **Packaging & installer:** `dist/windows/` (`make-zip.ps1`, `installer/anitty.iss`)
 - **Build (Windows):** `zig build -Dapp-runtime=win32` (release: `-Doptimize=ReleaseFast -Dcpu=baseline`)
 - **Test (Windows):** `zig build test -Dapp-runtime=win32 -Dtest-filter=<filter>`
-- **Release safety:** Verify changes via `build-windows-app` CI on a staging branch before pushing to `windows`; code pushes to `windows` auto-publish a signed GitHub Release using the top section of `CHANGELOG.md`.
+- **Release safety:** Verify changes via `build-windows-app` CI (`.github/workflows/test.yml`) on a staging branch before pushing to `windows`; code pushes to `windows` auto-publish a GitHub Release via `.github/workflows/release-windows.yml` using the top non-empty section of `CHANGELOG.md`.
+- **Documentation sync:** Whenever a change affects user-facing behavior, features, CLI actions, config options, default keybindings, build/packaging steps, or platform limitations, update `README.md`, `dist/windows/README-windows.md`, `CHANGELOG.md` (and `HACKING.md` / `windows/docs/04-current-state.md` when applicable) in the same change.
+- **Changelog & release note rules:** Keep `CHANGELOG.md` entries casual, user-facing, and `<= 2,000` characters per version with no internal symbol names, hex offsets, or commit hashes. Never add `AI_POLICY.md` citations or policy boilerplate to release notes, and avoid em-dashes in Anitty docs.
 
 ### Design Skills for Future Work
 

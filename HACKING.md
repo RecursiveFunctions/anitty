@@ -78,7 +78,7 @@ the Visual Studio Build Tools "Desktop development with C++" workload with
 a Windows 10/11 SDK. Zig finds both without a Developer Command Prompt.
 
 ```powershell
-zig build -Dapp-runtime=win32                 # zig-out\bin\ghostty.exe
+zig build -Dapp-runtime=win32                 # zig-out\bin\anitty.exe
 zig build run -Dapp-runtime=win32             # build and launch
 zig build test -Dtest-filter=<filter>
 ```
@@ -131,10 +131,10 @@ On Linux if Ghostty is launched by the default `systemd` user service, you can u
 On macOS logging to the macOS unified log is available and enabled by default.
 Use the system `log` CLI to view Ghostty's logs: `sudo log stream --level debug --predicate 'subsystem=="com.mitchellh.ghostty"'`.
 
-On Windows Ghostty is a GUI-subsystem program. Debug builds attach to the
+On Windows Anitty is a GUI-subsystem program. Debug builds attach to the
 console they were started from and log there; for other builds, redirect
-`stderr` to a file, e.g. `Start-Process ghostty.exe -RedirectStandardError ghostty.log`
-in PowerShell or `ghostty.exe 2> ghostty.log` in `cmd.exe`.
+`stderr` to a file, e.g. `Start-Process anitty.exe -RedirectStandardError anitty.log`
+in PowerShell or `anitty.exe 2> anitty.log` in `cmd.exe`.
 
 Ghostty's logging can be configured in two ways. The first is by what
 optimization level Ghostty is compiled with. If Ghostty is compiled with `Debug`

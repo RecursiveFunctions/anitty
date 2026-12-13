@@ -1,6 +1,8 @@
 # 02 — Environment: toolchain, build, test, run, debug
 
-State of this machine on 2026-09-22 (re-check with the commands below):
+Note: this guide was originally written for Zig 0.16.0 during bring-up; `build.zig.zon` now requires `minimum_zig_version = "0.17.0"` and Windows builds emit `anitty.exe` / `anitty.pdb`.
+
+State of the original bring-up machine on 2026-09-22 (re-check with the commands below):
 
 | Item                                                                         | Status                                                                                                                 |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -12,12 +14,12 @@ State of this machine on 2026-09-22 (re-check with the commands below):
 
 ## 1. Install the toolchain (one time)
 
-### Zig 0.16.0
+### Zig (see `minimum_zig_version` in `build.zig.zon`, currently `0.17.0`)
 
 ```powershell
-winget install --id zig.zig --exact --version 0.16.0
+winget install --id zig.zig --exact --version 0.17.0
 # open a new shell, then:
-zig version   # must print 0.16.0
+zig version
 ```
 
 winget puts a `zig.exe` shim in `%LOCALAPPDATA%\Microsoft\WinGet\Links`,
@@ -79,7 +81,7 @@ zig build -Demit-lib-vt
 
 # The app (`win32` is the default runtime on Windows; the flag is explicit).
 zig build -Dapp-runtime=win32
-# -> zig-out\bin\ghostty.exe, zig-out\share\ghostty\... (resources)
+# -> zig-out\bin\anitty.exe, zig-out\share\ghostty\... (resources)
 
 # Release build
 zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast
@@ -94,15 +96,15 @@ Notes:
   highway, oniguruma, imgui. Expect several minutes the first time; later
   builds are incremental.
 - `zig build run` sets `GHOSTTY_RESOURCES_DIR` to `zig-out\share\ghostty`
-  (see `build.zig`, run step). When launching `ghostty.exe` directly,
+  (see `build.zig`, run step). When launching `anitty.exe` directly,
   resources are found by walking up from the exe (`src/os/resourcesdir.zig`),
-  so `zig-out\bin\ghostty.exe` works as-is.
+  so `zig-out\bin\anitty.exe` works as-is.
 - The exe is a GUI-subsystem binary (`src/build/GhosttyExe.zig:44-49`):
   nothing prints to the console unless the process attaches one. P0-04
   added `attachParentConsole` (`src/os/windows.zig`), called at the top of
-  `main` for Debug builds or when a `+action` is present, so `ghostty
+  `main` for Debug builds or when a `+action` is present, so `anitty
 +version` and debug logs print to the launching terminal. PowerShell does
-  not wait for a GUI exe; pipe it (`ghostty +version | Out-String`) or use
+  not wait for a GUI exe; pipe it (`anitty +version | Out-String`) or use
   `Start-Process -Wait -PassThru` to get the exit code.
 
 ## 3. Test
@@ -125,20 +127,20 @@ Tests that cannot run on Windows use
 
 ## 4. Run and observe
 
-- Launch: `.\zig-out\bin\ghostty.exe` or `zig build run -Dapp-runtime=win32`.
+- Launch: `.\zig-out\bin\anitty.exe` or `zig build run -Dapp-runtime=win32`.
 - Logging: `std.log` writes to stderr. Set `GHOSTTY_LOG=1` (the value is
-  parsed by `src/global.zig:148-155`) and, once P0-05 is done, run from a
+  parsed by `src/global.zig:148-155`) and run from a
   terminal to see it. Debug builds log at `.debug` level.
 - Config for experiments: pass `--key=value` flags on the command line, or
   write `%APPDATA%\ghostty\config.ghostty` (created as a template on first
   run; `%LOCALAPPDATA%\ghostty\config[.ghostty]` is still read as a
   fallback when the `%APPDATA%` files are missing).
-- Kill a hung instance: `Stop-Process -Name ghostty`.
+- Kill a hung instance: `Stop-Process -Name anitty`.
 
 ## 5. Debug
 
 - Debug build (`-Doptimize=Debug`, the default) with the MSVC ABI produces
-  `zig-out\bin\ghostty.pdb`. Open in WinDbg (`winget install Microsoft.WinDbg`)
+  `zig-out\bin\anitty.pdb`. Open in WinDbg (`winget install Microsoft.WinDbg`)
   or attach from Visual Studio.
 - Zig's own panic handler prints a stack trace to stderr (needs the console
   attached) and works with PDBs.

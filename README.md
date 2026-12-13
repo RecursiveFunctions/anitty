@@ -117,7 +117,7 @@ Run `anitty +list-keybinds --default` from a console for the complete list.
 
 ## Building
 
-Requires Zig `0.17.1` (see `build.zig.zon`), Visual Studio 2022 Build Tools (C++ & Windows 11 SDK), PowerShell 5.1+, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) if building the installer.
+Requires Zig `0.17.0+` (matching `minimum_zig_version` in `build.zig.zon`), Visual Studio 2022 Build Tools (C++ & Windows 11 SDK), PowerShell 5.1+, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) if building the installer.
 
 ```powershell
 # Debug build (zig-out\bin\anitty.exe)

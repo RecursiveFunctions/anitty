@@ -1,4 +1,6 @@
-# STATUS — Windows port progress
+# STATUS — Windows port progress (archival bring-up log)
+
+> Historical record from the initial `phalladar/ghostty-windows` bring-up (P0-P5, 2026-09-22). For current Anitty state, see `windows/docs/04-current-state.md`, `CHANGELOG.md`, and `dist/windows/README-windows.md`.
 
 Load this file first in every session. Pick the first unchecked task
 whose "needs" are all checked. Keep this file under 150 lines: one line

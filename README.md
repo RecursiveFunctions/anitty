@@ -56,9 +56,9 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 
 ### Screenshots
 
-| Command Palette (`ctrl+shift+p`) | Tab Overview | Optional Vertical Tabs |
+| Command Palette (`ctrl+shift+p`) | Tab Overview | Vertical Tabs |
 | --- | --- | --- |
-| ![Anitty Command Palette](images/windows/anitty-command-palette.png) | ![Anitty Tab Overview](images/windows/anitty-tab-overview.png) | ![Anitty Optional Vertical Tabs](images/windows/anitty-vertical-tabs.png) |
+| ![Anitty Command Palette](images/windows/anitty-command-palette.png) | ![Anitty Tab Overview](images/windows/anitty-tab-overview.png) | ![Anitty Vertical Tabs](images/windows/anitty-vertical-tabs.png) |
 
 ## Recent Changes
 

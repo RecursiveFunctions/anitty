@@ -369,6 +369,16 @@
       color: var(--ink-muted);
     }
 
+    .panel p a {
+      color: var(--green-300);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .panel p a:hover {
+      color: var(--green-100);
+    }
+
     .code-block {
       margin: 0;
       padding: 14px 16px;
@@ -521,7 +531,7 @@
           <span class="section-label">Windows 11</span>
           <h2 class="section-title">Native Win32 UI, zero config required</h2>
           <p class="section-desc">
-            Ships with a horizontal top tab bar by default, split panes, a fuzzy Command Palette with live runtime toggles, Tab Overview, and an optional vertical tab sidebar.
+            Ships with a horizontal top tab bar by default, split panes, a fuzzy Command Palette with live runtime toggles, Tab Overview, and a vertical tab sidebar.
           </p>
         </div>
 
@@ -529,7 +539,7 @@
           <button class="tab-btn" role="tab" aria-selected="true" data-src="images/windows/anitty-tabs-and-splits.png" data-alt="Anitty on Windows with default horizontal tabs and split panes" data-caption="Default horizontal top tab bar with split panes, bundled ConPTY, and native OpenGL 4.3 rendering.">Tabs &amp; Splits</button>
           <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-command-palette.png" data-alt="Anitty Command Palette showing live Win32 runtime toggles" data-caption="Command Palette (ctrl+shift+p) with live toggles for DWM blur, cursor blink, scrollbars, and split behavior.">Command Palette</button>
           <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-tab-overview.png" data-alt="Anitty Tab Overview grid" data-caption="Tab Overview displays open tabs and split counts in a searchable card grid.">Tab Overview</button>
-          <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-vertical-tabs.png" data-alt="Anitty optional vertical tab sidebar" data-caption="Optional left or right vertical tab sidebar enabled via windows-tabs-location = left.">Vertical Tabs (Optional)</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-vertical-tabs.png" data-alt="Anitty vertical tab sidebar" data-caption="Left or right vertical tab sidebar enabled via windows-tabs-location = left.">Vertical Tabs</button>
         </div>
 
         <div class="showcase-frame">
@@ -550,7 +560,7 @@
         <div class="split-grid">
           <div class="panel">
             <h3>Install &amp; Update</h3>
-            <p>Download <code>Anitty-Windows-Setup-x64-avx2.exe</code> (or baseline <code>-x64.exe</code>) from GitHub Releases. Upgrade in place anytime from the Command Palette via <strong>Check for Updates</strong>.</p>
+            <p>Download <code>Anitty-Windows-Setup-x64-avx2.exe</code> (or baseline <code>-x64.exe</code>) from <a href="https://github.com/RecursiveFunctions/anitty/releases/latest">GitHub Releases</a>. Upgrade in place anytime from the Command Palette via <strong>Check for Updates</strong>.</p>
             <pre class="code-block"># Silent per-user install with Explorer menu
 Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER /TASKS="contextmenu"</pre>
             <p>Press <code>ctrl+,</code> to open <code>%APPDATA%\ghostty\config.ghostty</code> and <code>ctrl+shift+,</code> to reload live.</p>

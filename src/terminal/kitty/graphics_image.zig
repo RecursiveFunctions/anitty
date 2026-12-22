@@ -390,7 +390,7 @@ pub const LoadingImage = struct {
             .file = false,
             .temporary_file = .disabled,
             .shared_memory = true,
-        }));
+        }, unlimited));
     }
 
     test "windows shared memory: namespace prefixes are rejected" {
@@ -426,7 +426,7 @@ pub const LoadingImage = struct {
                 .file = false,
                 .temporary_file = .disabled,
                 .shared_memory = true,
-            }));
+            }, unlimited));
         }
     }
 
@@ -507,7 +507,7 @@ pub const LoadingImage = struct {
             .file = false,
             .temporary_file = .disabled,
             .shared_memory = true,
-        });
+        }, unlimited);
         defer loading.deinit(alloc);
 
         try testing.expectEqualSlices(u8, &pixel_payload, loading.data.items);
@@ -532,7 +532,7 @@ pub const LoadingImage = struct {
             .file = false,
             .temporary_file = .disabled,
             .shared_memory = true,
-        });
+        }, unlimited);
         defer sub_loading.deinit(alloc);
 
         try testing.expectEqualSlices(u8, pixel_payload[3..6], sub_loading.data.items);
@@ -560,7 +560,7 @@ pub const LoadingImage = struct {
                 .file = false,
                 .temporary_file = .disabled,
                 .shared_memory = true,
-            });
+            }, unlimited);
             defer var_loading.deinit(alloc);
 
             try testing.expectEqualSlices(u8, &pixel_payload, var_loading.data.items);

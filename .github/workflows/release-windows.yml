@@ -9,6 +9,7 @@ on:
     paths-ignore:
       - "**/*.md"
       - "images/**"
+      - "site/**"
       - "LICENSE"
       - "NOTICE"
       - "AUTHORS"

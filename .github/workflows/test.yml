@@ -4,6 +4,7 @@ on:
   push:
     paths-ignore:
       - "**/*.md"
+      - "site/**"
       - "LICENSE"
       - "NOTICE"
       - "AUTHORS"
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths-ignore:
       - "**/*.md"
+      - "site/**"
       - "LICENSE"
       - "NOTICE"
       - "AUTHORS"
@@ -57,6 +59,7 @@ jobs:
               - '**'
               - '!.github/VOUCHED.td'
               - '!**/*.md'
+              - '!site/**'
               - '!.kilo/**'
               - '!LICENSE'
               - '!NOTICE'
@@ -1595,6 +1598,7 @@ jobs:
               - '**'
               - '!**/*.md'
               - '!images/**'
+              - '!site/**'
               - '!LICENSE'
               - '!NOTICE'
               - '!AUTHORS'

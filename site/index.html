@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Anitty</title>
+  <meta name="description" content="Anitty is a fast, feature-rich, native Win32 terminal emulator forked from Ghostty with OpenGL 4.3 acceleration and automatic Mesa3D VM fallback." />
+  <link rel="icon" type="image/png" href="images/windows/anitty-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f0f11;
+      --surface: #0b0e0b;
+      --surface-elevated: #141914;
+      --chrome: #1a221a;
+      --border: #2c3a2c;
+      --border-muted: #3c423c;
+      --ink: #fbfbfe;
+      --ink-muted: #98a298;
+      --ink-dim: #6f7a6f;
+
+      /* Palette sampled directly from dist/windows/anitty.ico */
+      --green-950: #093d09;
+      --green-900: #174d17;
+      --green-800: #1c601c;
+      --green-600: #33ad32;
+      --green-400: #69ca68;
+      --green-300: #87d486;
+      --green-100: #c3eac3;
+
+      --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+      --max-w: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    /* Above-the-fold hero modeled directly after ghostty.org */
+    .hero {
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px 32px;
+      gap: 22px;
+    }
+
+    .terminal {
+      width: min(560px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+
+    .terminal-header {
+      height: 34px;
+      background: var(--chrome);
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 12px;
+      user-select: none;
+    }
+
+    .terminal-controls-start {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink-dim);
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .terminal-tab-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--green-100);
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    .terminal-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+      letter-spacing: 0.01em;
+    }
+
+    .terminal-title img {
+      width: 15px;
+      height: 15px;
+      border-radius: 3px;
+      display: block;
+    }
+
+    .terminal-controls-end {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink-dim);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .terminal-body {
+      padding: 14px 10px 16px;
+      background: var(--surface);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+
+    .ascii-art {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: clamp(5.5px, 1.3vw, 8.2px);
+      line-height: 1.08;
+      letter-spacing: 0.04em;
+      white-space: pre;
+      user-select: none;
+      color: var(--green-600);
+    }
+
+    .t1 { color: var(--green-900); }
+    .t2 { color: var(--green-800); }
+    .t3 { color: var(--green-600); }
+    .t4 { color: var(--green-400); }
+    .t5 { color: var(--green-300); }
+    .t6 { color: var(--green-100); }
+
+    .tagline {
+      max-width: 640px;
+      margin: 4px 0 0;
+      text-align: center;
+      font-size: 16px;
+      color: var(--ink-muted);
+      text-wrap: pretty;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 2px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 34px;
+      min-height: 44px;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: 500;
+      color: #f0f0f4;
+      background: transparent;
+      border: 1px solid var(--border-muted);
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--green-300);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      border-color: var(--green-600);
+    }
+
+    .btn-primary:hover {
+      background: var(--green-800);
+      border-color: var(--green-300);
+      color: var(--ink);
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-elevated);
+      border-color: var(--green-600);
+      color: var(--ink);
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 18px;
+      margin-top: 4px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-dim);
+    }
+
+    .hero-meta a:hover {
+      color: var(--green-300);
+    }
+
+    /* Below-the-fold product showcase */
+    .content {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 24px 24px 80px;
+      display: flex;
+      flex-direction: column;
+      gap: 72px;
+    }
+
+    .section-rule {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 0;
+    }
+
+    .section-header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--green-400);
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: clamp(22px, 3vw, 28px);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .section-desc {
+      margin: 0;
+      max-width: 680px;
+      color: var(--ink-muted);
+      font-size: 15px;
+    }
+
+    /* Interactive screenshot switcher */
+    .showcase-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      padding: 8px 14px;
+      min-height: 40px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .tab-btn:hover {
+      border-color: var(--green-600);
+      color: var(--ink);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--green-800);
+      border-color: var(--green-400);
+      color: var(--green-100);
+    }
+
+    .tab-btn:focus-visible {
+      outline: 2px solid var(--green-300);
+      outline-offset: 2px;
+    }
+
+    .showcase-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    .showcase-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 6px;
+    }
+
+    .showcase-caption {
+      margin: 12px 0 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    /* Two-column install & highlights layout */
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .panel p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    .code-block {
+      margin: 0;
+      padding: 14px 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--green-100);
+      overflow-x: auto;
+    }
+
+    .spec-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    .spec-table th,
+    .spec-table td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    .spec-table th {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--green-400);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .spec-table td:first-child {
+      font-family: var(--font-mono);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .spec-table td:last-child {
+      color: var(--ink-muted);
+    }
+
+    .spec-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .etymology-bar {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      background: var(--green-950);
+      border: 1px solid var(--green-800);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--green-100);
+      align-self: flex-start;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 24px 40px;
+      color: var(--ink-dim);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .footer-links a:hover {
+      color: var(--green-300);
+    }
+
+    @media (max-width: 780px) {
+      .split-grid {
+        grid-template-columns: 1fr;
+      }
+      .terminal-tab-pill {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero" aria-label="Anitty overview">
+      <div class="terminal" role="img" aria-label="Anitty terminal window displaying animated green ASCII art of the Anitty icon">
+        <div class="terminal-header">
+          <div class="terminal-controls-start">
+            <span class="terminal-tab-pill">pwsh</span>
+            <span aria-hidden="true">+</span>
+          </div>
+          <p class="terminal-title">
+            <img src="images/windows/anitty-icon.png" alt="" />
+            <span>Anitty</span>
+          </p>
+          <div class="terminal-controls-end" aria-hidden="true">
+            <span>&#x2013;</span>
+            <span>&#x25a1;</span>
+            <span>&#x00d7;</span>
+          </div>
+        </div>
+        <div class="terminal-body">
+          <pre class="ascii-art" id="anitty-ascii"></pre>
+        </div>
+      </div>
+
+      <p class="tagline">
+        Anitty is a fast, feature-rich, native Win32 terminal emulator forked from Ghostty with OpenGL 4.3 acceleration and automatic Mesa3D VM fallback.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/RecursiveFunctions/anitty/releases/latest">Download</a>
+        <a class="btn btn-secondary" href="https://github.com/RecursiveFunctions/anitty/wiki">Documentation</a>
+      </div>
+
+      <div class="hero-meta">
+        <a href="https://github.com/RecursiveFunctions/anitty">GitHub</a>
+        <span>Windows x64 (AVX2 &amp; Baseline)</span>
+        <span>MIT License</span>
+        <a href="#screenshots">Screenshots</a>
+      </div>
+    </section>
+
+    <div class="content">
+      <hr class="section-rule" />
+
+      <section id="screenshots">
+        <div class="section-header">
+          <span class="section-label">Windows 11</span>
+          <h2 class="section-title">Native Win32 UI, zero config required</h2>
+          <p class="section-desc">
+            Ships with a horizontal top tab bar by default, split panes, a fuzzy Command Palette with live runtime toggles, Tab Overview, and an optional vertical tab sidebar.
+          </p>
+        </div>
+
+        <div class="showcase-tabs" role="tablist" aria-label="Anitty screenshots">
+          <button class="tab-btn" role="tab" aria-selected="true" data-src="images/windows/anitty-tabs-and-splits.png" data-alt="Anitty on Windows with default horizontal tabs and split panes" data-caption="Default horizontal top tab bar with split panes, bundled ConPTY, and native OpenGL 4.3 rendering.">Tabs &amp; Splits</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-command-palette.png" data-alt="Anitty Command Palette showing live Win32 runtime toggles" data-caption="Command Palette (ctrl+shift+p) with live toggles for DWM blur, cursor blink, scrollbars, and split behavior.">Command Palette</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-tab-overview.png" data-alt="Anitty Tab Overview grid" data-caption="Tab Overview displays open tabs and split counts in a searchable card grid.">Tab Overview</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-src="images/windows/anitty-vertical-tabs.png" data-alt="Anitty optional vertical tab sidebar" data-caption="Optional left or right vertical tab sidebar enabled via windows-tabs-location = left.">Vertical Tabs (Optional)</button>
+        </div>
+
+        <div class="showcase-frame">
+          <img id="showcase-img" src="images/windows/anitty-tabs-and-splits.png" alt="Anitty on Windows with default horizontal tabs and split panes" />
+          <p class="showcase-caption" id="showcase-caption">Default horizontal top tab bar with split panes, bundled ConPTY, and native OpenGL 4.3 rendering.</p>
+        </div>
+      </section>
+
+      <section id="quickstart">
+        <div class="section-header">
+          <span class="section-label">Quickstart</span>
+          <h2 class="section-title">Install and configure in seconds</h2>
+          <p class="section-desc">
+            Per-user installer requires no administrator rights. Portable zips include bundled ConPTY and Mesa3D fallback DLLs.
+          </p>
+        </div>
+
+        <div class="split-grid">
+          <div class="panel">
+            <h3>Install &amp; Update</h3>
+            <p>Download <code>Anitty-Windows-Setup-x64-avx2.exe</code> (or baseline <code>-x64.exe</code>) from GitHub Releases. Upgrade in place anytime from the Command Palette via <strong>Check for Updates</strong>.</p>
+            <pre class="code-block"># Silent per-user install with Explorer menu
+Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER /TASKS="contextmenu"</pre>
+            <p>Press <code>ctrl+,</code> to open <code>%APPDATA%\ghostty\config.ghostty</code> and <code>ctrl+shift+,</code> to reload live.</p>
+          </div>
+
+          <div class="panel">
+            <h3>Core Shortcuts</h3>
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th>Keys</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>ctrl+shift+p</td><td>Open Command Palette &amp; live toggles</td></tr>
+                <tr><td>ctrl+shift+t / w</td><td>New tab / close tab or split</td></tr>
+                <tr><td>ctrl+shift+o / e</td><td>Split right / split down</td></tr>
+                <tr><td>ctrl+alt+arrow</td><td>Focus adjacent split</td></tr>
+                <tr><td>ctrl+shift+f</td><td>Search scrollback</td></tr>
+                <tr><td>f11</td><td>Toggle fullscreen</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="why-anitty">
+        <div class="section-header">
+          <span class="section-label">Origin</span>
+          <h2 class="section-title">Why &ldquo;Anitty&rdquo;?</h2>
+        </div>
+        <div class="panel">
+          <div class="etymology-bar">Anito (Filipino: ancestral spirits) + TTY (teletypewriter) = Anitty</div>
+          <p>
+            Anitty is a portmanteau of <strong>Anito</strong>, the Filipino term for ancestral spirits, and <strong>TTY</strong> (teletypewriter). Since this is an unofficial Win32 fork rather than an official Ghostty release, the name keeps the spirit theme as a nod to its upstream lineage while standing on its own.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>Anitty &middot; Unofficial Win32 fork of <a href="https://github.com/ghostty-org/ghostty">Ghostty</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/RecursiveFunctions/anitty/releases">Releases</a>
+        <a href="https://github.com/RecursiveFunctions/anitty/wiki">Wiki</a>
+        <a href="https://github.com/RecursiveFunctions/anitty/blob/windows/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/RecursiveFunctions/anitty/blob/windows/CONTRIBUTING.md">Contributing</a>
+        <a href="https://github.com/RecursiveFunctions/anitty">Source</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const BASE_ART = [
+      "          ················································          ",
+      "       ······················································       ",
+      "     ··························································     ",
+      "    ····························································    ",
+      "   ·········::::::::::::::::::::····::::::::::::::::::::·········   ",
+      "  ·········+:::::::::::::::::::+:++:+:::::::::::::::::::+·········  ",
+      "  ·········:::::::::::::::::::::+##+:::::::::::::::::::::·········  ",
+      "  ·········::::::::::::::::::::+####+::::::::::::::::::::·········  ",
+      "  ·········:::::::::::::::::::+######+:::::::::::::::::::·········  ",
+      "  ·········::::::::::::::::::+########+::::::::::::::::::·········  ",
+      "  ·········:::::::::::::::::+####**####+:::::::::::::::::·········  ",
+      "  ·········::::::::::::::::+####*··*####+::::::::::::::::·········  ",
+      "  ·········:::::::::::::::+*###*····*####+:::::::::::::::·········  ",
+      "  ·········::::::::::::::+#@##*······*###*+::::::::::::::·········  ",
+      "  ·········:::::::::::+:+*##@@#*:·····*###*+:+:::::::::::·········  ",
+      "  ·····················:*##@@@#*:·+++++####*:·····················  ",
+      "  ·····················*####*:····#@#@##@###*:····················  ",
+      "  ·········::::::::+:+*####··············####*+:+::::::::·········  ",
+      "  ·········::::::::::*####*+**+++++++++++*####*+:::::::::·········  ",
+      "  ·········:::::::::*#########********#########*+::::::::·········  ",
+      "  ·········::::::::*########***********#########*+:::::::·········  ",
+      "  ·········:::::::+########*+++++::++++*#########*:::::::·········  ",
+      "  ·········::::::+#######**+:::::··::::++#########*+:::::·········  ",
+      "  ·········:::::*#######**+::::::··::::::+*###*****+:::::·········  ",
+      "  ·········:::+#######**++:::::::··:::::::+****+++:::::::·········  ",
+      "  ·········:++####***+++:::::::::··:::::::::+++::::::::::·········  ",
+      "  ·········++++***++++:::::::::+:··:+:::::::::::::::::::+·········  ",
+      "   ·········::::::::::::::::::::····::::::::::::::::::::·········   ",
+      "    ····························································    ",
+      "     ··························································     ",
+      "       ······················································       ",
+      "          ················································          "
+    ];
+
+    const TIER_MAP = { '·': 1, ':': 2, '+': 3, '*': 4, '#': 5, '@': 6 };
+    const SHIMMER_CHARS = ['·', ':', '+', '*', '#', '@'];
+    const pre = document.getElementById('anitty-ascii');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function renderFrame(phase) {
+      const lines = [];
+      for (let y = 0; y < BASE_ART.length; y++) {
+        const row = BASE_ART[y];
+        let out = '';
+        let curTier = 0;
+        for (let x = 0; x < row.length; x++) {
+          const ch = row[x];
+          const baseTier = TIER_MAP[ch] || 0;
+          if (baseTier === 0) {
+            if (curTier !== 0) { out += '</span>'; curTier = 0; }
+            out += ' ';
+            continue;
+          }
+          let tier = baseTier;
+          let displayCh = ch;
+          if (!reducedMotion && baseTier >= 3) {
+            const wave = Math.sin(phase - (x * 0.11 + y * 0.18));
+            if (wave > 0.72 && tier < 6) {
+              tier = baseTier + 1;
+              displayCh = SHIMMER_CHARS[tier - 1];
+            }
+          }
+          if (tier !== curTier) {
+            if (curTier !== 0) out += '</span>';
+            out += '<span class="t' + tier + '">';
+            curTier = tier;
+          }
+          out += displayCh;
+        }
+        if (curTier !== 0) out += '</span>';
+        lines.push(out);
+      }
+      pre.innerHTML = lines.join('\n');
+    }
+
+    renderFrame(0);
+    if (!reducedMotion) {
+      let phase = 0;
+      let last = 0;
+      function tick(ts) {
+        if (ts - last >= 90) {
+          phase += 0.18;
+          renderFrame(phase);
+          last = ts;
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+    const imgEl = document.getElementById('showcase-img');
+    const capEl = document.getElementById('showcase-caption');
+    for (const btn of tabButtons) {
+      btn.addEventListener('click', () => {
+        for (const b of tabButtons) b.setAttribute('aria-selected', String(b === btn));
+        imgEl.src = btn.dataset.src;
+        imgEl.alt = btn.dataset.alt;
+        capEl.textContent = btn.dataset.caption;
+      });
+    }
+  </script>
+</body>
+</html>

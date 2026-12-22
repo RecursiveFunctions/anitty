@@ -31,6 +31,10 @@
   </p>
 </p>
 
+<p align="center">
+  <img src="images/windows/anitty-tabs-and-splits.png" alt="Anitty on Windows with vertical tabs and split panes" width="860" />
+</p>
+
 ## Quickstart
 
 1. Download `Anitty-Windows-Setup-x64-avx2.exe` (or `Anitty-Windows-Setup-x64.exe` for pre-2013 CPUs) from the [Releases page](https://github.com/RecursiveFunctions/anitty/releases) and run it (no admin rights required).
@@ -49,6 +53,12 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 | [Command Palette and Overlays](docs/Command-Palette-and-Overlays.md) | Live runtime toggles, Quick Terminal, Search Overlay, and Terminal Inspector |
 | [Shells, SSH, and CLI](docs/Shells-SSH-and-CLI.md) | Shell detection, PowerShell/cmd integration, `+ssh` terminfo, and all `+action` commands |
 | [Windows Features and Runtime](docs/Windows-Features-and-Runtime.md) | DWM blur, Secure Input, notifications, clipboard/URL safety, Mesa3D fallback, ConPTY, and crash reports |
+
+### Screenshots
+
+| Command Palette (`ctrl+shift+p`) | Tab Overview |
+| --- | --- |
+| ![Anitty Command Palette](images/windows/anitty-command-palette.png) | ![Anitty Tab Overview](images/windows/anitty-tab-overview.png) |
 
 ## Recent Changes
 

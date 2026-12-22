@@ -8,12 +8,13 @@ on:
       - "v[0-9]*.[0-9]*.[0-9]*"
     paths-ignore:
       - "**/*.md"
+      - "images/**"
       - "LICENSE"
       - "NOTICE"
       - "AUTHORS"
       - ".kilo/**"
       - "windows/docs/**"
-      - ".github/VOUCHED.td"
+      - ".github/**"
   workflow_dispatch:
     inputs:
       version:

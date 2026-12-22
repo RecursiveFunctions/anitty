@@ -2,6 +2,8 @@
 
 ## Horizontal and Vertical Tabs
 
+![Anitty vertical tab sidebar and split panes](../images/windows/anitty-tabs-and-splits.png)
+
 Anitty supports both a traditional top tab bar and a left or right vertical tab sidebar.
 
 ```ini
@@ -26,6 +28,8 @@ You can also switch layouts or resize the vertical sidebar live from the Command
 | Smart close prompt | Closing a tab or split only prompts when shell integration detects an active running command |
 
 ## Tab Overview
+
+![Anitty Tab Overview grid](../images/windows/anitty-tab-overview.png)
 
 Tab Overview displays all open tabs in a searchable grid of cards with titles, close buttons, and a New Tab button. Open it from the Command Palette (`Toggle Tab Overview`) or bind `toggle_tab_overview`.
 

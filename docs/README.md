@@ -5,6 +5,8 @@ Anitty is an unofficial native Win32 terminal emulator forked from [Ghostty](htt
 > [!NOTE]
 > This `docs/` folder is the single source of truth for Anitty feature documentation and is automatically mirrored to the GitHub Wiki on pushes to `windows`.
 
+![Anitty on Windows with vertical tabs and split panes](../images/windows/anitty-tabs-and-splits.png)
+
 ## Guides
 
 | Page | Covers |

@@ -54,6 +54,13 @@ jobs:
           blob_base = f"https://github.com/{repo}/blob/windows/"
 
           def rewrite_links(text: str) -> str:
+              raw_base = f"https://raw.githubusercontent.com/{repo}/windows/"
+              # Rewrite parent-repo relative image links like ![alt](../images/...) -> raw GitHub URL
+              text = re.sub(
+                  r'!\[([^\]]*)\]\(\.\./([^)#]+?)\)',
+                  lambda m: f'![{m.group(1)}]({raw_base}{m.group(2)})',
+                  text,
+              )
               # Rewrite parent-repo relative links like ../README.md -> full GitHub blob URL
               text = re.sub(
                   r'\(\.\./([^)#]+?)(#[^)]+)?\)',

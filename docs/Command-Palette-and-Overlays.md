@@ -2,6 +2,8 @@
 
 ## Command Palette (`ctrl+shift+p`)
 
+![Anitty Command Palette with Win32 runtime toggles](../images/windows/anitty-command-palette.png)
+
 The Command Palette fuzzy-searches three kinds of entries:
 
 1. Open terminal surfaces (`Focus: <title>`) to jump directly to any tab or split across windows.

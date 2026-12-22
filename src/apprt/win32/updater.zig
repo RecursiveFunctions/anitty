@@ -1221,6 +1221,11 @@ test "updater: isNewerVersion" {
     try testing.expect(!isNewerVersion("1.4.1-windows.15401.g0123456", "windows-v1.4.1-windows.15400.gffffff0"));
     try testing.expect(isNewerVersion("1.4.1-windows.9abcdef", "windows-v1.4.1-windows.1234567"));
     try testing.expect(!isNewerVersion("1.4.1-windows.1234567", "windows-v1.4.1-windows.1234567"));
+    try testing.expect(isNewerVersion("1.4.1-windows.19243.g20d8b93", "v1.4.1"));
+    try testing.expect(isNewerVersion("1.4.1", "v1.4.2"));
+    try testing.expect(isNewerVersion("1.4.2", "v1.5.0"));
+    try testing.expect(!isNewerVersion("1.4.1", "v1.4.1"));
+    try testing.expect(!isNewerVersion("1.4.2", "v1.4.1"));
     try testing.expect(!isNewerVersion("1.3.1", "v1.3.1"));
     try testing.expect(!isNewerVersion("1.3.2-dev+abcdef", "v1.3.1"));
     try testing.expect(isSafeHttpsUrl("https://github.com/RecursiveFunctions/anitty/releases/tag/v1.4.1"));

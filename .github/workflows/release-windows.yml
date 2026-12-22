@@ -5,7 +5,7 @@ on:
     branches:
       - "windows"
     tags:
-      - "windows-v*"
+      - "v[0-9]*.[0-9]*.[0-9]*"
     paths-ignore:
       - "**/*.md"
       - "LICENSE"
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, e.g. 1.4.1-windows.1 (leave empty to auto-generate from upstream version + short SHA)"
+        description: "Semver version to release, e.g. 1.5.0 or v1.5.0 (leave empty to auto-bump patch)"
         required: false
         type: string
       sync_upstream:
@@ -83,9 +83,9 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           if ($env:INPUT_VERSION) {
-            $v = $env:INPUT_VERSION -replace '^windows-v', ''
-          } elseif ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -match '^windows-v') {
-            $v = $env:REF_NAME -replace '^windows-v', ''
+            $v = $env:INPUT_VERSION.Trim() -replace '^[vV]', ''
+          } elseif ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -match '^[vV]') {
+            $v = $env:REF_NAME -replace '^[vV]', ''
           } else {
             $zon = Get-Content build.zig.zon -Raw
             if ($zon -match '\.version\s*=\s*"([^"]+)"') {
@@ -93,12 +93,38 @@ jobs:
             } else {
               throw "Could not parse version from build.zig.zon"
             }
-            $count = (git rev-list --count HEAD).Trim()
-            $sha = (git rev-parse --short=7 HEAD).Trim()
-            $v = "$base-windows.$count.g$sha"
+            if ($base -notmatch '^\d+\.\d+\.\d+$') {
+              throw "build.zig.zon version '$base' is not X.Y.Z; set the upstream version there"
+            }
+            $baseVer = [version]$base
+            # Auto-bump patch from the highest existing vX.Y.Z release.
+            # Legacy windows-v* and prerelease tags are ignored; if no vX.Y.Z
+            # release exists yet or build.zig.zon moved ahead, start at $base.
+            $ghArgs = @('release', 'list', '--repo', $env:REPOSITORY, '--limit', '200', '--json', 'tagName', '--jq', '.[].tagName')
+            $rawTags = & gh @ghArgs
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to list existing releases via gh (exit $LASTEXITCODE)"
+            }
+            $tagNames = @($rawTags) | Where-Object { $_ }
+            $maxVer = $null
+            foreach ($t in $tagNames) {
+              if ($t -match '^v(\d+\.\d+\.\d+)$') {
+                $ver = [version]$Matches[1]
+                if ($null -eq $maxVer -or $ver -gt $maxVer) {
+                  $maxVer = $ver
+                }
+              }
+            }
+            if ($null -eq $maxVer -or $baseVer -gt $maxVer) {
+              $v = "$($baseVer.Major).$($baseVer.Minor).$($baseVer.Build)"
+            } else {
+              $v = "$($maxVer.Major).$($maxVer.Minor).$($maxVer.Build + 1)"
+            }
           }
-          if ($v -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$') { throw "invalid version '$v'" }
-          $tag = "windows-v$v"
+          if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$') {
+            throw "invalid semver '$v'"
+          }
+          $tag = "v$v"
           $headSha = (git rev-parse HEAD).Trim()
           $skip = 'false'
           if ($env:EVENT_NAME -eq 'push' -and $env:REF_TYPE -ne 'tag') {

@@ -127,9 +127,9 @@ zig build -Dapp-runtime=win32
 zig build test -Dapp-runtime=win32 -Dtest-filter=win32
 
 # Release build + portable zip + installer
-zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=baseline -Dversion-string=1.4.1-windows -p build/release
-pwsh -File dist/windows/make-zip.ps1 -Prefix build/release -Version 1.4.1-windows
-ISCC.exe /DAppVersion=1.4.1-windows /DSourceDir=dist\windows\out\staging\anitty /DOutputDir=dist\windows\out dist\windows\installer\anitty.iss
+zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=baseline -Dversion-string=1.4.1 -p build/release
+pwsh -File dist/windows/make-zip.ps1 -Prefix build/release -Version 1.4.1
+ISCC.exe /DAppVersion=1.4.1 /DSourceDir=dist\windows\out\staging\anitty /DOutputDir=dist\windows\out dist\windows\installer\anitty.iss
 ```
 
 For logs, crash dumps, bundled ConPTY details, [code signing policy](dist/windows/README-windows.md#code-signing-policy), and known platform limitations, see [`dist/windows/README-windows.md`](dist/windows/README-windows.md).

@@ -3,9 +3,13 @@
 All notable changes to Anitty (the unofficial Win32 Ghostty fork) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions follow the Windows packaging string (`1.4.1-windows` and tagged builds such as `windows-v1.4.1-windows.*`).
+Versions follow [Semantic Versioning](https://semver.org/) (`vX.Y.Z`, starting at `v1.4.1`; earlier builds used `windows-v1.4.1-windows.*`).
 
 ## [Unreleased]
+
+### Changed
+
+- Release tags and version strings now use standard semantic versioning (`vX.Y.Z`), auto-bumping the patch version on pushes to `windows` with manual `vX.Y.Z` tags or workflow dispatch for minor and major releases.
 
 ## [1.4.1-windows.19238.g1ef18ec] - 2026-12-12
 

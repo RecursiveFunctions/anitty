@@ -29,7 +29,15 @@ flowchart LR
 
 ## Why "Anitty"?
 
-**Anitty** is a portmanteau of **Anito** (the Filipino term for ancestral spirits) and **TTY**. It keeps the ghost theme while maintaining a separate identity from Ghostty.
+> [!NOTE]
+> **Anito** (ancestral spirits) + **TTY** (teletypewriter) = **Anitty**
+
+| Part | Origin | Meaning |
+| --- | --- | --- |
+| **Anito** | Filipino | Ancestral and nature spirits |
+| **TTY** | Unix | Teletypewriter, the classic terminal device |
+
+**Anitty** is a portmanteau of **Anito**, the Filipino term for ancestral spirits, and **TTY** (teletypewriter). Since this is an unofficial Win32 fork rather than an official Ghostty release, the name keeps the spirit theme as a nod to its upstream lineage while standing on its own.
 
 ## Other References
 

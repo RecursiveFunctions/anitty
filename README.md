@@ -49,10 +49,15 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 | Guide | Topics |
 | --- | --- |
 | [Quickstart](docs/Quickstart.md) | Install options, starter config, core shortcuts, and updating |
-| [Tabs and Splits](docs/Tabs-and-Splits.md) | Vertical tab sidebar, Tab Overview, split panes, session restore, and undo/redo |
+| [Configuration](docs/Configuration.md) | Windows config lookup order, `key = value` syntax, includes, and Windows options |
+| [Keybindings](docs/Keybindings.md) | Default shortcuts, custom bindings, chords, and Windows `global:` hotkeys |
+| [Themes and Fonts](docs/Themes-and-Fonts.md) | Bundled themes, auto light/dark switching, font discovery, and color emoji |
+| [Tabs and Splits](docs/Tabs-and-Splits.md) | Top and vertical tab bars, Tab Overview, split panes, session restore, and undo/redo |
 | [Command Palette and Overlays](docs/Command-Palette-and-Overlays.md) | Live runtime toggles, Quick Terminal, Search Overlay, and Terminal Inspector |
 | [Shells, SSH, and CLI](docs/Shells-SSH-and-CLI.md) | Shell detection, PowerShell/cmd integration, `+ssh` terminfo, and all `+action` commands |
 | [Windows Features and Runtime](docs/Windows-Features-and-Runtime.md) | DWM blur, Secure Input, notifications, clipboard/URL safety, Mesa3D fallback, ConPTY, and crash reports |
+| [Building from Source](docs/Building-from-Source.md) | Zig/MSVC setup, debug builds, tests, `make-zip.ps1`, and Inno Setup installers |
+| [Troubleshooting](docs/Troubleshooting.md) | Common fixes, logs, crash dumps, and known Windows/ConPTY limitations |
 
 ### Screenshots
 

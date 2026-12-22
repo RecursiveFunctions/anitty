@@ -6,6 +6,8 @@ on:
       - "windows"
     paths:
       - "site/**"
+      - "docs/**"
+      - "CHANGELOG.md"
       - "images/windows/anitty-*.png"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch: {}
@@ -30,13 +32,8 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      - name: Assemble static site
-        run: |
-          rm -rf _site
-          mkdir -p _site/images/windows
-          cp -r site/. _site/
-          cp images/windows/anitty-*.png _site/images/windows/
-          touch _site/.nojekyll
+      - name: Build static site
+        run: python3 site/build.py --out _site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

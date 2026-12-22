@@ -39,6 +39,7 @@ NAV_GROUPS: list[tuple[str, list[tuple[str, str, str | None]]]] = [
             ("Command Palette & Overlays", "command-palette-and-overlays", "Command-Palette-and-Overlays.md"),
             ("Shells, SSH, and CLI", "shells-ssh-and-cli", "Shells-SSH-and-CLI.md"),
             ("Windows Features & Runtime", "windows-features-and-runtime", "Windows-Features-and-Runtime.md"),
+            ("Terminal Protocols", "terminal-protocols", "Terminal-Protocols.md"),
         ],
     ),
     (

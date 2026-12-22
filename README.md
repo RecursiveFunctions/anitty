@@ -56,6 +56,7 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 | [Command Palette and Overlays](docs/Command-Palette-and-Overlays.md) | Live runtime toggles, Quick Terminal, Search Overlay, and Terminal Inspector |
 | [Shells, SSH, and CLI](docs/Shells-SSH-and-CLI.md) | Shell detection, PowerShell/cmd integration, `+ssh` terminfo, and all `+action` commands |
 | [Windows Features and Runtime](docs/Windows-Features-and-Runtime.md) | DWM blur, Secure Input, notifications, clipboard/URL safety, Mesa3D fallback, ConPTY, and crash reports |
+| [Terminal Protocols](docs/Terminal-Protocols.md) | Kitty graphics, keyboard, clipboard, notifications, styled underlines, OSC extensions, and ConPTY caveats |
 | [Building from Source](docs/Building-from-Source.md) | Zig/MSVC setup, debug builds, tests, `make-zip.ps1`, and Inno Setup installers |
 | [Troubleshooting](docs/Troubleshooting.md) | Common fixes, logs, crash dumps, and known Windows/ConPTY limitations |
 

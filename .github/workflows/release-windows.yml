@@ -310,3 +310,38 @@ jobs:
             gh release create $env:TAG @files --repo $env:REPOSITORY --target $env:TARGET_SHA --title "Anitty $env:VERSION" --notes $notes
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed with $LASTEXITCODE" }
+
+      - name: Stamp CHANGELOG and README
+        if: env.SKIP_RELEASE != 'true' && (github.ref == 'refs/heads/windows' || github.ref_type == 'tag')
+        shell: pwsh
+        run: |
+          $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }
+          & $py .github/scripts/anitty-changelog.py stamp --version "$env:VERSION" --tag "$env:TAG" --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { throw "anitty-changelog.py stamp failed with $LASTEXITCODE" }
+          git diff --quiet -- CHANGELOG.md README.md
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "CHANGELOG.md and README.md already up to date for $env:TAG."
+            exit 0
+          }
+          git fetch origin windows
+          if ($LASTEXITCODE -ne 0) { throw "git fetch origin windows failed with $LASTEXITCODE" }
+          if ($env:REF_TYPE -eq 'tag') {
+            $headSha = (git rev-parse HEAD).Trim()
+            $winSha = (git rev-parse origin/windows).Trim()
+            if ($headSha -ne $winSha) {
+              Write-Host "Tag $env:TAG is not at origin/windows tip; skipping automatic changelog stamp push."
+              exit 0
+            }
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md README.md
+          git commit -m "docs(changelog): stamp $env:TAG release and update README Recent Changes"
+          if ($LASTEXITCODE -ne 0) { throw "git commit failed with $LASTEXITCODE" }
+          git rebase origin/windows
+          if ($LASTEXITCODE -ne 0) {
+            git rebase --abort
+            throw "Failed to rebase changelog stamp onto origin/windows"
+          }
+          git push origin HEAD:refs/heads/windows
+          if ($LASTEXITCODE -ne 0) { throw "Failed to push changelog stamp to origin/windows" }

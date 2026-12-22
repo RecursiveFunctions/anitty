@@ -60,7 +60,7 @@ zig fmt .
 Before opening a PR against `windows`:
 
 1. Run `zig fmt .` and verify `zig build -Dapp-runtime=win32` and `zig build test -Dapp-runtime=win32 -Dtest-filter=win32` pass.
-2. Update `README.md`, `docs/`, `dist/windows/README-windows.md`, or `CHANGELOG.md` if your change affects user-facing behavior, config options, keybindings, or CLI actions.
+2. Add a user-facing bullet under `## [Unreleased]` in `CHANGELOG.md` (enforced by CI for code changes; release CI automatically stamps the version and updates `README.md` Recent Changes on publish), and update `README.md`, `docs/`, or `dist/windows/README-windows.md` if your change affects user-facing behavior, config options, keybindings, or CLI actions.
 3. Keep the PR description concise and explain what changed, why, and how you tested it.
 4. Be ready to discuss your implementation if questions come up during review.
 

@@ -1578,6 +1578,34 @@ jobs:
           "exit code: 0x{0:X8}" -f $code
           exit $code
 
+  check-changelog:
+    if: github.repository != 'ghostty-org/ghostty' && github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check for release-triggering changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: changes
+        with:
+          token: ""
+          filters: |
+            release_code:
+              - '**'
+              - '!**/*.md'
+              - '!images/**'
+              - '!LICENSE'
+              - '!NOTICE'
+              - '!AUTHORS'
+              - '!.kilo/**'
+              - '!windows/docs/**'
+              - '!.github/**'
+
+      - name: Require [Unreleased] changelog notes
+        if: steps.changes.outputs.release_code == 'true'
+        run: python3 .github/scripts/anitty-changelog.py check
+
   build-windows-app:
     if: ${{ !failure() && !cancelled() && needs.skip.outputs.skip != 'true' }}
     needs: skip

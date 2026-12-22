@@ -83,6 +83,7 @@ flowchart LR
 | --- | --- |
 | [README.md](../README.md) | Project overview, Quickstart, and build commands |
 | [dist/windows/README-windows.md](../dist/windows/README-windows.md) | Packaging details, troubleshooting, known limitations, and code signing policy |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Contribution guidelines, PR checklist, and AI usage policy |
 | [CHANGELOG.md](../CHANGELOG.md) | Release history (`vX.Y.Z` semantic versioning) |
 | [Ghostty Config Reference](https://ghostty.org/docs/config) | Full upstream configuration option reference |
 

@@ -6,6 +6,7 @@ name: "Vouch - Check Issue"
 
 jobs:
   check:
+    if: github.repository == 'ghostty-org/ghostty'
     runs-on: namespace-profile-ghostty-xsm
     steps:
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0

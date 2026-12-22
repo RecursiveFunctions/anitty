@@ -282,6 +282,7 @@ a:hover { color: var(--green-100); text-decoration: underline; text-underline-of
 }
 
 .doc-main pre, .card pre {
+  position: relative;
   margin: 0 0 16px;
   padding: 14px 16px;
   background: var(--surface);
@@ -289,6 +290,21 @@ a:hover { color: var(--green-100); text-decoration: underline; text-underline-of
   border-radius: 8px;
   overflow-x: auto;
 }
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--green-600); color: var(--green-100); }
+.copy-btn:focus-visible { outline: 2px solid var(--green-300); outline-offset: 2px; }
 .doc-main pre code, .card pre code {
   background: none;
   border: 0;
@@ -675,6 +691,27 @@ def page_shell(
       </div>
     </div>
   </footer>
+  <script>
+    for (const pre of document.querySelectorAll('pre:not(.mermaid)')) {{
+      const code = pre.querySelector('code');
+      if (!code) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-btn';
+      btn.textContent = 'Copy';
+      btn.addEventListener('click', async () => {{
+        try {{
+          await navigator.clipboard.writeText(code.innerText);
+          btn.textContent = 'Copied';
+          setTimeout(() => {{ btn.textContent = 'Copy'; }}, 1600);
+        }} catch (_) {{
+          btn.textContent = 'Failed';
+          setTimeout(() => {{ btn.textContent = 'Copy'; }}, 1600);
+        }}
+      }});
+      pre.appendChild(btn);
+    }}
+  </script>
   {mermaid_script}
 </body>
 </html>
@@ -843,6 +880,8 @@ def main(argv: list[str]) -> int:
     for label, slug, fname in FLAT_NAV:
         if slug == "release-notes":
             md_text = (repo_root / "CHANGELOG.md").read_text(encoding="utf-8")
+            # Hide an empty [Unreleased] heading on the public Release Notes page
+            md_text = re.sub(r"^##\s+\[?Unreleased\]?\s*\n+(?=##\s+)", "", md_text, flags=re.MULTILINE | re.IGNORECASE)
             source_rel = "CHANGELOG.md"
         else:
             assert fname is not None

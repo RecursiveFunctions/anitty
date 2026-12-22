@@ -60,6 +60,47 @@
       text-decoration: none;
     }
 
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .code-wrap {
+      position: relative;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+
+    .copy-btn:hover {
+      border-color: var(--green-600);
+      color: var(--green-100);
+    }
+
+    .copy-btn:focus-visible {
+      outline: 2px solid var(--green-300);
+      outline-offset: 2px;
+    }
+
     /* Above-the-fold hero modeled directly after ghostty.org */
     .hero {
       min-height: 100svh;
@@ -485,6 +526,7 @@
 <body>
   <main>
     <section class="hero" aria-label="Anitty overview">
+      <h1 class="sr-only">Anitty: Native Win32 Terminal Emulator</h1>
       <div class="terminal" role="img" aria-label="Anitty terminal window displaying animated green ASCII art of the Anitty icon">
         <div class="terminal-header">
           <div class="terminal-controls-start">
@@ -563,8 +605,11 @@
           <div class="panel">
             <h3>Install &amp; Update</h3>
             <p>Download <code>Anitty-Windows-Setup-x64-avx2.exe</code> (or baseline <code>-x64.exe</code>) from <a href="https://github.com/RecursiveFunctions/anitty/releases/latest">GitHub Releases</a>. Upgrade in place anytime from the Command Palette via <strong>Check for Updates</strong>.</p>
-            <pre class="code-block"># Silent per-user install with Explorer menu
+            <div class="code-wrap">
+              <button class="copy-btn" type="button" data-copy="Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER /TASKS=&quot;contextmenu&quot;">Copy</button>
+              <pre class="code-block"># Silent per-user install with Explorer menu
 Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER /TASKS="contextmenu"</pre>
+            </div>
             <p>Press <code>ctrl+,</code> to open <code>%APPDATA%\ghostty\config.ghostty</code> and <code>ctrl+shift+,</code> to reload live.</p>
           </div>
 
@@ -714,12 +759,38 @@ Anitty-Windows-Setup-x64-avx2.exe /VERYSILENT /CURRENTUSER /TASKS="contextmenu"<
     const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
     const imgEl = document.getElementById('showcase-img');
     const capEl = document.getElementById('showcase-caption');
-    for (const btn of tabButtons) {
-      btn.addEventListener('click', () => {
-        for (const b of tabButtons) b.setAttribute('aria-selected', String(b === btn));
-        imgEl.src = btn.dataset.src;
-        imgEl.alt = btn.dataset.alt;
-        capEl.textContent = btn.dataset.caption;
+    function activateTab(btn, focusBtn) {
+      for (const b of tabButtons) {
+        const active = b === btn;
+        b.setAttribute('aria-selected', String(active));
+        b.tabIndex = active ? 0 : -1;
+      }
+      imgEl.src = btn.dataset.src;
+      imgEl.alt = btn.dataset.alt;
+      capEl.textContent = btn.dataset.caption;
+      if (focusBtn) btn.focus();
+    }
+    tabButtons.forEach((btn, idx) => {
+      btn.tabIndex = idx === 0 ? 0 : -1;
+      btn.addEventListener('click', () => activateTab(btn, false));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') { e.preventDefault(); activateTab(tabButtons[(idx + 1) % tabButtons.length], true); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); activateTab(tabButtons[(idx - 1 + tabButtons.length) % tabButtons.length], true); }
+        else if (e.key === 'Home') { e.preventDefault(); activateTab(tabButtons[0], true); }
+        else if (e.key === 'End') { e.preventDefault(); activateTab(tabButtons[tabButtons.length - 1], true); }
+      });
+    });
+
+    for (const btn of document.querySelectorAll('.copy-btn')) {
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy || '');
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+        } catch (_) {
+          btn.textContent = 'Failed';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+        }
       });
     }
   </script>

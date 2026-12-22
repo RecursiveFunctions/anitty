@@ -62,15 +62,17 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 
 ## Recent Changes
 
-[`1.4.1-windows.19238.g1ef18ec`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.19238.g1ef18ec) (Dec 12, 2026):
+[`v1.4.1`](https://github.com/RecursiveFunctions/anitty/releases/tag/v1.4.1) (Dec 22, 2026):
+
+- Switched releases to standard semantic versioning (`vX.Y.Z`) and updated bundled iTerm2 color schemes from upstream Ghostty.
+- Fixed Kitty graphics image cleanup, pre-decode storage limits, scaled image clipping, and premature GPU unload for visible images.
+- Improved terminal emulation for 80/132-column mode switches, alt-screen protected cell clearing, primary cursor saving on alt-screen entry, scrollback page growth, child environment token isolation, CLI error reporting, and surface shutdown queue cleanup.
+
+Previous: [`1.4.1-windows.19238.g1ef18ec`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.19238.g1ef18ec) (Dec 12, 2026):
 
 - Added vertical tabs (`windows-tabs-location = left` or `right`), expanded Command Palette toggles (`Ctrl+Shift+P`), `last_active_tab`, right-click Copy URL, `split-focus-click-through`, and `anitty +toggle-quick-terminal`.
 - Sped up startup font prewarming and UI painting, and bundled Mesa3D fallback in `bin\mesa\` so GPU-less VMs and RDP sessions launch without hardware OpenGL 4.3.
 - Skipped close confirmation prompts for plain shells without active running commands, fixed multi-page reflow and scroll-region wrapping, fixed skin-tone emoji width, and restricted HTML export links to safe URL schemes.
-
-Previous: [`1.4.1-windows.18895.gfb7a033`](https://github.com/RecursiveFunctions/anitty/releases/tag/windows-v1.4.1-windows.18895.gfb7a033) (Nov 17, 2026):
-
-- Fixed stuck right-click state after dismissing the context menu, stacked overlays, initial tab-bar window sizing, OpenGL export orientation, color emoji alpha blending, and fallback font blanking.
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
 

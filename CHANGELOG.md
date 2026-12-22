@@ -7,6 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/) (`vX.Y.Z`, starting a
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+Release: [`v1.4.1`](https://github.com/RecursiveFunctions/anitty/releases/tag/v1.4.1).
+
 ### Changed
 
 - Release tags and version strings now use standard semantic versioning (`vX.Y.Z`), auto-bumping the patch version on pushes to `windows` with manual `vX.Y.Z` tags or workflow dispatch for minor and major releases.

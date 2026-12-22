@@ -55,6 +55,24 @@ jobs:
 
           def rewrite_links(text: str) -> str:
               raw_base = f"https://raw.githubusercontent.com/{repo}/windows/"
+              # Rewrite HTML relative image src="../..." -> raw GitHub URL
+              text = re.sub(
+                  r'src="\.\./([^"]+?)"',
+                  lambda m: f'src="{raw_base}{m.group(1)}"',
+                  text,
+              )
+              # Rewrite HTML parent-repo relative href="../..." -> full GitHub blob URL
+              text = re.sub(
+                  r'href="\.\./([^"#]+?)(#[^"]+)?"',
+                  lambda m: f'href="{blob_base}{m.group(1)}{m.group(2) or ""}"',
+                  text,
+              )
+              # Rewrite HTML sibling doc href="Quickstart.md" -> href="Quickstart"
+              def repl_html_doc(m):
+                  target = "Home" if m.group(1) == "README" else m.group(1)
+                  anchor = m.group(2) or ""
+                  return f'href="{target}{anchor}"'
+              text = re.sub(r'href="(?!https?://)([A-Za-z0-9_-]+)\.md(#[^"]+)?"', repl_html_doc, text)
               # Rewrite parent-repo relative image links like ![alt](../images/...) -> raw GitHub URL
               text = re.sub(
                   r'!\[([^\]]*)\]\(\.\./([^)#]+?)\)',

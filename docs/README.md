@@ -36,7 +36,7 @@ Ready-to-run per-user installers and portable zips for Windows x64 (AVX2 and bas
 - [Quickstart Guide](Quickstart.md)
 - [Build from Source](../README.md#building)
 
-![Anitty on Windows with vertical tabs and split panes](../images/windows/anitty-tabs-and-splits.png)
+![Anitty on Windows with tabs and split panes](../images/windows/anitty-tabs-and-splits.png)
 
 ---
 

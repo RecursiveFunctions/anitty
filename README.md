@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="images/windows/anitty-tabs-and-splits.png" alt="Anitty on Windows with vertical tabs and split panes" width="860" />
+  <img src="images/windows/anitty-tabs-and-splits.png" alt="Anitty on Windows with tabs and split panes" width="860" />
 </p>
 
 ## Quickstart
@@ -56,9 +56,9 @@ Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wi
 
 ### Screenshots
 
-| Command Palette (`ctrl+shift+p`) | Tab Overview |
-| --- | --- |
-| ![Anitty Command Palette](images/windows/anitty-command-palette.png) | ![Anitty Tab Overview](images/windows/anitty-tab-overview.png) |
+| Command Palette (`ctrl+shift+p`) | Tab Overview | Optional Vertical Tabs |
+| --- | --- | --- |
+| ![Anitty Command Palette](images/windows/anitty-command-palette.png) | ![Anitty Tab Overview](images/windows/anitty-tab-overview.png) | ![Anitty Optional Vertical Tabs](images/windows/anitty-vertical-tabs.png) |
 
 ## Recent Changes
 

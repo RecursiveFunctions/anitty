@@ -157,6 +157,10 @@ ISCC.exe /DAppVersion=1.4.1 /DSourceDir=dist\windows\out\staging\anitty /DOutput
 
 For logs, crash dumps, bundled ConPTY details, [code signing policy](dist/windows/README-windows.md#code-signing-policy), and known platform limitations, see [`dist/windows/README-windows.md`](dist/windows/README-windows.md).
 
+## Why "Anitty"?
+
+**Anitty** is a portmanteau of **Anito** (the Filipino term for ancestral spirits) and **TTY**. It keeps the ghost theme while maintaining a separate identity from Ghostty.
+
 ## License
 
 MIT, see [`LICENSE`](LICENSE).

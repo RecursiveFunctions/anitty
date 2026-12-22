@@ -27,6 +27,10 @@ flowchart LR
     GL -. fallback .-> Mesa[bin/mesa Mesa3D D3D12/WARP]
 ```
 
+## Why "Anitty"?
+
+**Anitty** is a portmanteau of **Anito** (the Filipino term for ancestral spirits) and **TTY**. It keeps the ghost theme while maintaining a separate identity from Ghostty.
+
 ## Other References
 
 | Document | Purpose |

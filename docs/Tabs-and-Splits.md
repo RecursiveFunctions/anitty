@@ -63,6 +63,35 @@ split-focus-click-through = false
 
 All three split options can also be toggled live in the Command Palette.
 
-## Session Restore and Undo
+## Renaming Tabs and Windows
 
-Anitty persists window/session state (`SessionState`) and tracks undo/redo history for closed tabs and splits so you can recover accidentally closed workspaces.
+Bind the interactive title prompt actions (or run them from the Command Palette) to rename a tab, window, or surface on the fly, or copy the active title:
+
+```ini
+keybind = ctrl+shift+r=prompt_tab_title
+keybind = ctrl+alt+r=prompt_window_title
+```
+
+Supported title actions: `prompt_tab_title`, `prompt_window_title`, `prompt_surface_title`, and `copy_title_to_clipboard`.
+
+## Session Restore, Undo, and Stay-Alive
+
+Anitty persists window, tab, and split layouts across restarts and keeps a timed undo/redo stack for closed tabs and splits.
+
+```ini
+# Save and restore window/tab/split state: default, never, or always
+window-save-state = always
+
+# How long closed tabs/splits remain undoable (default: 5s)
+undo-timeout = 10s
+
+# Optional: keep Anitty running after closing the last window (or delay exit)
+quit-after-last-window-closed = false
+quit-after-last-window-closed-delay = 5m
+```
+
+| Action or Option | Purpose |
+| --- | --- |
+| `window-save-state` | Controls automatic session persistence (`default`, `never`, `always`) |
+| `undo` / `redo` | Restore or re-close recently closed tabs and splits within `undo-timeout` |
+| `quit-after-last-window-closed` | Keep the background process alive (for instant Quick Terminal or IPC launches) or exit after `quit-after-last-window-closed-delay` |

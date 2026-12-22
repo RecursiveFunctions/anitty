@@ -60,3 +60,37 @@ font-feature = -calt
 - **Segoe UI Emoji:** Windows' built-in `Segoe UI Emoji` (COLR format) is discovered if explicitly selected, but currently renders in grayscale.
 - **Bitmap fonts:** Legacy `.fon` bitmap fonts are skipped during font discovery.
 - **Per-script fallback:** Missing glyphs automatically fall back across installed Windows fonts without blanking the row if a deferred face fails to load.
+
+## Background Images
+
+The OpenGL 4.3 renderer supports per-terminal background images with opacity, placement, scaling, and tiling controls:
+
+```ini
+background-image = C:/Users/you/Pictures/wallpaper.png
+background-image-opacity = 0.25
+background-image-position = center
+background-image-fit = cover
+background-image-repeat = false
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `background-image` | none | Path to a PNG/image file rendered behind terminal cells |
+| `background-image-opacity` | `1.0` | Opacity multiplier for the background image |
+| `background-image-position` | `center` | Anchor position (`top-left`, `center`, `bottom-right`, etc.) |
+| `background-image-fit` | `contain` | Scaling mode (`contain`, `cover`, `stretch`, `none`) |
+| `background-image-repeat` | `false` | Tile the image across the surface when `true` |
+
+## Custom GLSL Shaders
+
+Anitty supports Ghostty-compatible GLSL post-processing shaders on Windows over OpenGL 4.3. Repeat `custom-shader` to chain multiple shaders in order:
+
+```ini
+custom-shader = C:/Users/you/.config/ghostty/shaders/crt.glsl
+custom-shader-animation = true
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `custom-shader` | none | Path to a GLSL post-processing shader (repeatable) |
+| `custom-shader-animation` | `true` | Controls shader animation (`true` when focused, `always`, or `false`) |

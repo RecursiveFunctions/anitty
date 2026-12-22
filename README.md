@@ -11,6 +11,10 @@
     <br />
     <a href="https://github.com/RecursiveFunctions/anitty/releases">Releases</a>
     ·
+    <a href="#quickstart">Quickstart</a>
+    ·
+    <a href="docs/README.md">Docs</a>
+    ·
     <a href="#recent-changes">Recent Changes</a>
     ·
     <a href="#installation">Installation</a>
@@ -26,6 +30,25 @@
     <a href="dist/windows/README-windows.md">Windows Notes & Known Issues</a>
   </p>
 </p>
+
+## Quickstart
+
+1. Download `Anitty-Windows-Setup-x64-avx2.exe` (or `Anitty-Windows-Setup-x64.exe` for pre-2013 CPUs) from the [Releases page](https://github.com/RecursiveFunctions/anitty/releases) and run it (no admin rights required).
+2. Launch Anitty and press `ctrl+,` to open `%APPDATA%\ghostty\config.ghostty`. Press `ctrl+shift+,` to reload changes live.
+3. Press `ctrl+shift+p` to open the Command Palette for live toggles (vertical tabs, opacity/blur, cursor style, split behavior) and **Check for Updates**.
+4. Use `ctrl+shift+t` for tabs, `ctrl+shift+o` / `ctrl+shift+e` for splits, and `ctrl+shift+f` to search scrollback.
+
+### Feature Documentation
+
+Full feature guides live in [`docs/`](docs/README.md) (mirrored to the GitHub Wiki):
+
+| Guide | Topics |
+| --- | --- |
+| [Quickstart](docs/Quickstart.md) | Install options, starter config, core shortcuts, and updating |
+| [Tabs and Splits](docs/Tabs-and-Splits.md) | Vertical tab sidebar, Tab Overview, split panes, session restore, and undo/redo |
+| [Command Palette and Overlays](docs/Command-Palette-and-Overlays.md) | Live runtime toggles, Quick Terminal, Search Overlay, and Terminal Inspector |
+| [Shells, SSH, and CLI](docs/Shells-SSH-and-CLI.md) | Shell detection, PowerShell/cmd integration, `+ssh` terminfo, and all `+action` commands |
+| [Windows Features and Runtime](docs/Windows-Features-and-Runtime.md) | DWM blur, Secure Input, notifications, clipboard/URL safety, Mesa3D fallback, ConPTY, and crash reports |
 
 ## Recent Changes
 

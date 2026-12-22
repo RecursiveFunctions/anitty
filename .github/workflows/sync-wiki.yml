@@ -1,0 +1,105 @@
+name: Sync Wiki
+
+on:
+  push:
+    branches:
+      - "windows"
+    paths:
+      - "docs/**"
+      - ".github/workflows/sync-wiki.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-wiki
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'RecursiveFunctions/anitty'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Mirror docs/ to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          wiki_url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git"
+          wiki_dir="${RUNNER_TEMP}/wiki"
+
+          if ! git clone "$wiki_url" "$wiki_dir" 2>/tmp/wiki-clone.err; then
+            echo "Wiki repo is not initialized yet. Enable Wiki in repo Settings and create the initial Home page once, then re-run Sync Wiki." >&2
+            cat /tmp/wiki-clone.err >&2
+            exit 0
+          fi
+
+          # Remove old synced markdown pages while keeping .git intact
+          find "$wiki_dir" -maxdepth 1 -type f -name '*.md' -delete
+
+          # Copy docs/*.md into the wiki, mapping docs/README.md -> Home.md
+          # and rewriting relative links for GitHub Wiki pages.
+          python3 - <<'PY'
+          import pathlib, re, os
+
+          docs_dir = pathlib.Path("docs")
+          wiki_dir = pathlib.Path(os.environ["RUNNER_TEMP"]) / "wiki"
+          repo = os.environ["REPO"]
+          blob_base = f"https://github.com/{repo}/blob/windows/"
+
+          def rewrite_links(text: str) -> str:
+              # Rewrite parent-repo relative links like ../README.md -> full GitHub blob URL
+              text = re.sub(
+                  r'\(\.\./([^)#]+?)(#[^)]+)?\)',
+                  lambda m: f'({blob_base}{m.group(1)}{m.group(2) or ""})',
+                  text,
+              )
+              # Rewrite sibling doc links like (Quickstart.md#sec) -> (Quickstart#sec)
+              def repl_doc(m):
+                  target = m.group(1)
+                  anchor = m.group(2) or ""
+                  if target == "README":
+                      target = "Home"
+                  return f"({target}{anchor})"
+              text = re.sub(r'\((?!https?://)([A-Za-z0-9_-]+)\.md(#[^)]+)?\)', repl_doc, text)
+              return text
+
+          for md in sorted(docs_dir.glob("*.md")):
+              dest_name = "Home.md" if md.name == "README.md" else md.name
+              content = rewrite_links(md.read_text(encoding="utf-8"))
+              (wiki_dir / dest_name).write_text(content, encoding="utf-8")
+
+          sidebar = """### Anitty Docs
+
+          - [Home](Home)
+          - [Quickstart](Quickstart)
+          - [Tabs and Splits](Tabs-and-Splits)
+          - [Command Palette and Overlays](Command-Palette-and-Overlays)
+          - [Shells, SSH, and CLI](Shells-SSH-and-CLI)
+          - [Windows Features and Runtime](Windows-Features-and-Runtime)
+
+          ---_
+          _Synced automatically from `docs/` on `windows`._
+          """
+          # Clean leading indentation and divider
+          lines = [line.lstrip() for line in sidebar.strip().splitlines()]
+          lines = ["---" if line == "---_" else line for line in lines]
+          (wiki_dir / "_Sidebar.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          cd "$wiki_dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki is already up to date."
+            exit 0
+          fi
+          git commit -m "docs: sync wiki from docs/ (${GITHUB_SHA::7})"
+          git push origin HEAD

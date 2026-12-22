@@ -10,6 +10,14 @@ Versions follow [Semantic Versioning](https://semver.org/) (`vX.Y.Z`, starting a
 ### Changed
 
 - Release tags and version strings now use standard semantic versioning (`vX.Y.Z`), auto-bumping the patch version on pushes to `windows` with manual `vX.Y.Z` tags or workflow dispatch for minor and major releases.
+- Updated bundled iTerm2 color schemes from upstream Ghostty.
+
+### Fixed
+
+- Freed anonymous, orphaned, and scrolled-off Kitty graphics images, enforced image storage limits before decoding, clipped scaled images to their displayed size, and prevented visible images from unloading prematurely.
+- Improved terminal emulation for 80/132-column mode switches, alt-screen protected cell clearing, primary cursor saving on alt-screen entry, and scrollback page growth.
+- Prevented inherited environment token leaks into child shells and surfaced errors from CLI compatibility flags.
+- Fixed internal message queue wakeups and memory cleanup when closing terminal surfaces.
 
 ## [1.4.1-windows.19238.g1ef18ec] - 2026-12-12
 

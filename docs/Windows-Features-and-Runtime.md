@@ -63,9 +63,11 @@ Release packages probe the system OpenGL driver first so NVIDIA, AMD, and Intel 
 
 Release zips and installers bundle `conpty.dll` and `OpenConsole.exe` from Microsoft's `Microsoft.Windows.Console.ConPTY` package next to `anitty.exe`. This prevents the inbox Windows `conhost.exe` from repainting the screen and garbling reflowed lines on window resize.
 
-## In-App Updater
+## In-App Updater and Release Channels
 
-Run **Check for Updates** from the Command Palette (`ctrl+shift+p`). Anitty compares the running version against GitHub Releases (`vX.Y.Z`), downloads `SHA256SUMS.txt` and the matching installer or portable zip (choosing `-avx2` automatically on AVX2 CPUs), verifies the SHA-256 hash, and installs in place.
+Anitty publishes tagged stable releases using independent semantic versioning (`vX.Y.Z`, with the upstream Ghostty base shown in `anitty --version` and release notes) plus a rolling `nightly` pre-release updated on `windows` branch pushes.
+
+Run **Check for Updates** from the Command Palette (`ctrl+shift+p`). Anitty compares the running version against the latest stable GitHub Release (`vX.Y.Z`), downloads `SHA256SUMS.txt` and the matching installer or portable zip (choosing `-avx2` automatically on AVX2 CPUs), verifies the SHA-256 hash, and installs in place.
 
 ## Logs and Crash Reports
 

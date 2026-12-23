@@ -772,6 +772,7 @@ def build_download_page(version: str, rel_date: str) -> str:
           <tbody>
             <tr><td><strong>OS</strong></td><td>Windows 11 or Windows 10 (1809+) x64</td></tr>
             <tr><td><strong>Graphics</strong></td><td>OpenGL 4.3 GPU driver, or automatic bundled Mesa3D fallback on VMs / RDP</td></tr>
+            <tr><td><strong>Nightly</strong></td><td><a href="{REPO_URL}/releases/tag/nightly">Rolling Nightly Pre-release</a> (latest <code>windows</code> branch builds)</td></tr>
             <tr><td><strong>Source</strong></td><td><a href="../docs/building-from-source/">Build from Source with Zig</a> &middot; <a href="{REPO_URL}/releases">All GitHub Releases</a></td></tr>
           </tbody>
         </table>

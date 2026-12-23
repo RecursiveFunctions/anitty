@@ -27,17 +27,28 @@ pub fn run(alloc: Allocator) !u8 {
     const tty = try stdout_file.isTty(global.io());
 
     if (tty) if (build_config.version.build) |commit_hash| {
+        const commit_base = if (comptime build_config.app_runtime == .win32)
+            "https://github.com/RecursiveFunctions/anitty/commit/"
+        else
+            "https://github.com/ghostty-org/ghostty/commit/";
         try stdout.print(
-            "\x1b]8;;https://github.com/ghostty-org/ghostty/commit/{s}\x1b\\",
-            .{commit_hash},
+            "\x1b]8;;{s}{s}\x1b\\",
+            .{ commit_base, commit_hash },
         );
     };
-    try stdout.print("Ghostty {s}\n\n", .{build_config.version_string});
+    if (comptime build_config.app_runtime == .win32) {
+        try stdout.print("Anitty {s}\n\n", .{build_config.version_string});
+    } else {
+        try stdout.print("Ghostty {s}\n\n", .{build_config.version_string});
+    }
     if (tty) try stdout.print("\x1b]8;;\x1b\\", .{});
 
     try stdout.print("Version\n", .{});
     try stdout.print("  - version: {s}\n", .{build_config.version_string});
     try stdout.print("  - channel: {t}\n", .{build_config.release_channel});
+    if (comptime build_config.app_runtime == .win32) {
+        try stdout.print("  - upstream: Ghostty {s}\n", .{build_config.upstream_version_string});
+    }
 
     try stdout.print("Build Config\n", .{});
     try stdout.print("  - Zig version   : {s}\n", .{builtin.zig_version_string});

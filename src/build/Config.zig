@@ -39,6 +39,7 @@ wasm_shared: bool = true,
 exe_entrypoint: ExeEntrypoint = .ghostty,
 version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 },
 lib_version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 },
+upstream_version: []const u8 = "",
 
 /// The absolute path the Ghostty executable is installed at, for the Linux
 /// desktop, D-Bus and systemd files that launch it. Null means they name
@@ -348,9 +349,17 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             // libghostty-vt release tags are checked by libVersion.
             if (std.mem.startsWith(u8, tag, lib_tag_prefix)) continue;
 
-            // Tip releases behave just like any other pre-release so we skip.
-            if (std.mem.eql(u8, tag, "tip")) continue;
+            // Tip/nightly releases behave just like any other pre-release so we skip.
+            if (std.mem.eql(u8, tag, "tip") or std.mem.eql(u8, tag, "nightly")) continue;
             if (!std.mem.startsWith(u8, tag, "v")) continue;
+
+            // Anitty uses independent vX.Y.Z semver on Windows while build.zig.zon
+            // tracks the upstream Ghostty base version.
+            if (target.result.os.tag == .windows) {
+                if (std.SemanticVersion.parse(tag[1..])) |tag_ver| {
+                    break :version tag_ver;
+                } else |_| continue;
+            }
 
             const expected = b.fmt("v{d}.{d}.{d}", .{
                 app_version.major,
@@ -377,6 +386,12 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
             .build = vsn.short_hash,
         };
     };
+
+    config.upstream_version = b.option(
+        []const u8,
+        "upstream-version",
+        "Upstream Ghostty base version string (defaults to build.zig.zon version).",
+    ) orelse (versions.app_file orelse versions.app);
 
     // libghostty-vt properties
 
@@ -857,6 +872,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
         .{self.lib_version},
         0,
     ));
+    step.addOption([]const u8, "upstream_version_string", self.upstream_version);
     step.addOption(
         ReleaseChannel,
         "release_channel",

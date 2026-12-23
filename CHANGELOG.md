@@ -7,6 +7,11 @@ Versions follow [Semantic Versioning](https://semver.org/) (`vX.Y.Z`, starting a
 
 ## [Unreleased]
 
+### Changed
+
+- `anitty --version` now identifies itself as Anitty and displays the upstream Ghostty base version.
+- Release builds now use independent Anitty semantic versioning (`vX.Y.Z`) for tagged stable releases alongside a rolling `nightly` pre-release updated on `windows` pushes.
+
 ## [1.4.1] - 2026-12-22
 
 Release: [`v1.4.1`](https://github.com/RecursiveFunctions/anitty/releases/tag/v1.4.1).

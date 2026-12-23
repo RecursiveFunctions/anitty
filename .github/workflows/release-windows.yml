@@ -18,8 +18,16 @@ on:
       - ".github/**"
   workflow_dispatch:
     inputs:
+      channel:
+        description: "Release channel: stable (vX.Y.Z) or nightly (rolling pre-release)"
+        required: false
+        type: choice
+        default: stable
+        options:
+          - stable
+          - nightly
       version:
-        description: "Semver version to release, e.g. 1.5.0 or v1.5.0 (leave empty to auto-bump patch)"
+        description: "Semver version for stable release, e.g. 1.5.0 or v1.5.0 (leave empty to auto-bump patch)"
         required: false
         type: string
       sync_upstream:
@@ -42,6 +50,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 90
     env:
+      INPUT_CHANNEL: ${{ inputs.channel }}
       INPUT_VERSION: ${{ inputs.version }}
       REF_NAME: ${{ github.ref_name }}
       REF_TYPE: ${{ github.ref_type }}
@@ -84,24 +93,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
-          if ($env:INPUT_VERSION) {
-            $v = $env:INPUT_VERSION.Trim() -replace '^[vV]', ''
-          } elseif ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -match '^[vV]') {
-            $v = $env:REF_NAME -replace '^[vV]', ''
+          $zon = Get-Content build.zig.zon -Raw
+          if ($zon -match '\.version\s*=\s*"([^"]+)"') {
+            $upstreamZon = $Matches[1]
           } else {
-            $zon = Get-Content build.zig.zon -Raw
-            if ($zon -match '\.version\s*=\s*"([^"]+)"') {
-              $base = $Matches[1] -replace '-dev$', ''
-            } else {
-              throw "Could not parse version from build.zig.zon"
+            throw "Could not parse version from build.zig.zon"
+          }
+          $upstreamBase = $upstreamZon -replace '-dev$', ''
+          if ($upstreamBase -notmatch '^\d+\.\d+\.\d+$') {
+            throw "build.zig.zon version '$upstreamZon' is not X.Y.Z(-dev)"
+          }
+          $baseVer = [version]$upstreamBase
+
+          # Record upstream Ghostty commit when reachable.
+          $upstreamVersion = $upstreamZon
+          git remote add upstream https://github.com/ghostty-org/ghostty.git 2>$null
+          git fetch --no-tags upstream main 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $mb = (git merge-base upstream/main HEAD 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $mb) {
+              $mbShort = $mb.Trim().Substring(0, [Math]::Min(7, $mb.Trim().Length))
+              $upstreamVersion = "$upstreamZon @ $mbShort"
             }
-            if ($base -notmatch '^\d+\.\d+\.\d+$') {
-              throw "build.zig.zon version '$base' is not X.Y.Z; set the upstream version there"
-            }
-            $baseVer = [version]$base
-            # Auto-bump patch from the highest existing vX.Y.Z release.
-            # Legacy windows-v* and prerelease tags are ignored; if no vX.Y.Z
-            # release exists yet or build.zig.zon moved ahead, start at $base.
+          }
+          $global:LASTEXITCODE = 0
+
+          $isNightly = ($env:EVENT_NAME -eq 'push' -and $env:REF_TYPE -ne 'tag') -or (
+            $env:EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_CHANNEL -eq 'nightly' -and -not $env:INPUT_VERSION
+          )
+
+          $headSha = (git rev-parse HEAD).Trim()
+          $shortSha = (git rev-parse --short=7 HEAD).Trim()
+          $skip = 'false'
+
+          if ($isNightly) {
             $ghArgs = @('release', 'list', '--repo', $env:REPOSITORY, '--limit', '200', '--json', 'tagName', '--jq', '.[].tagName')
             $rawTags = & gh @ghArgs
             if ($LASTEXITCODE -ne 0) {
@@ -118,25 +143,55 @@ jobs:
               }
             }
             if ($null -eq $maxVer -or $baseVer -gt $maxVer) {
-              $v = "$($baseVer.Major).$($baseVer.Minor).$($baseVer.Build)"
+              $nextBase = "$($baseVer.Major).$($baseVer.Minor).$($baseVer.Build)"
             } else {
-              $v = "$($maxVer.Major).$($maxVer.Minor).$($maxVer.Build + 1)"
+              $nextBase = "$($maxVer.Major).$($maxVer.Minor).$($maxVer.Build + 1)"
             }
+            $v = "$nextBase-nightly+$shortSha"
+            $tag = 'nightly'
+            if ($env:EVENT_NAME -eq 'push') {
+              $existingNightlySha = (git rev-list -n 1 refs/tags/nightly 2>$null)
+              if ($LASTEXITCODE -eq 0 -and $existingNightlySha -and $existingNightlySha.Trim() -eq $headSha) {
+                Write-Host "Nightly tag already points to $headSha; skipping rebuild."
+                $skip = 'true'
+              }
+            }
+          } else {
+            if ($env:INPUT_VERSION) {
+              $v = $env:INPUT_VERSION.Trim() -replace '^[vV]', ''
+            } elseif ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -match '^[vV]') {
+              $v = $env:REF_NAME -replace '^[vV]', ''
+            } else {
+              $ghArgs = @('release', 'list', '--repo', $env:REPOSITORY, '--limit', '200', '--json', 'tagName', '--jq', '.[].tagName')
+              $rawTags = & gh @ghArgs
+              if ($LASTEXITCODE -ne 0) {
+                throw "Failed to list existing releases via gh (exit $LASTEXITCODE)"
+              }
+              $tagNames = @($rawTags) | Where-Object { $_ }
+              $maxVer = $null
+              foreach ($t in $tagNames) {
+                if ($t -match '^v(\d+\.\d+\.\d+)$') {
+                  $ver = [version]$Matches[1]
+                  if ($null -eq $maxVer -or $ver -gt $maxVer) {
+                    $maxVer = $ver
+                  }
+                }
+              }
+              if ($null -eq $maxVer -or $baseVer -gt $maxVer) {
+                $v = "$($baseVer.Major).$($baseVer.Minor).$($baseVer.Build)"
+              } else {
+                $v = "$($maxVer.Major).$($maxVer.Minor).$($maxVer.Build + 1)"
+              }
+            }
+            $tag = "v$v"
           }
+
           if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$') {
             throw "invalid semver '$v'"
           }
-          $tag = "v$v"
-          $headSha = (git rev-parse HEAD).Trim()
-          $skip = 'false'
-          if ($env:EVENT_NAME -eq 'push' -and $env:REF_TYPE -ne 'tag') {
-            gh release view $tag --repo $env:REPOSITORY *> $null
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "Release $tag already exists for this commit; skipping rebuild."
-              $skip = 'true'
-            }
-          }
-          [IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$v`nTAG=$tag`nTARGET_SHA=$headSha`nSKIP_RELEASE=$skip`n")
+          $isNightlyStr = if ($isNightly) { 'true' } else { 'false' }
+          Write-Host "Resolved release: tag=$tag version=$v nightly=$isNightlyStr upstream=$upstreamVersion"
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$v`nTAG=$tag`nTARGET_SHA=$headSha`nIS_NIGHTLY=$isNightlyStr`nUPSTREAM_VERSION=$upstreamVersion`nSKIP_RELEASE=$skip`n")
           $global:LASTEXITCODE = 0
 
       - name: Setup Zig
@@ -159,12 +214,12 @@ jobs:
       - name: Build baseline
         if: env.SKIP_RELEASE != 'true'
         shell: pwsh
-        run: zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=baseline "-Dversion-string=$env:VERSION" -p build/release
+        run: zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=baseline "-Dversion-string=$env:VERSION" "-Dupstream-version=$env:UPSTREAM_VERSION" -p build/release
 
       - name: Build AVX2 (x86_64_v3)
         if: env.SKIP_RELEASE != 'true'
         shell: pwsh
-        run: zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=x86_64_v3 "-Dversion-string=$env:VERSION" -p build/release-avx2
+        run: zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dcpu=x86_64_v3 "-Dversion-string=$env:VERSION" "-Dupstream-version=$env:UPSTREAM_VERSION" -p build/release-avx2
 
       - name: Test
         if: env.SKIP_RELEASE != 'true'
@@ -270,50 +325,72 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           $files = Get-ChildItem release-assets -File | ForEach-Object { $_.FullName }
-          gh release view $env:TAG --repo $env:REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG @files --repo $env:REPOSITORY --clobber
+          $signingNotice = if ($env:CODESIGNED -eq 'true') {
+            "All release binaries and the installer are Authenticode code-signed and SHA-256 checksums are published in ``SHA256SUMS.txt``. You can also upgrade in-place via **Command Palette → Check for Updates**."
           } else {
-            $signingNotice = if ($env:CODESIGNED -eq 'true') {
-              "All release binaries and the installer are Authenticode code-signed and SHA-256 checksums are published in ``SHA256SUMS.txt``. You can also upgrade in-place via **Command Palette → Check for Updates**."
+            "If this build was produced without a code-signing certificate configured, Windows SmartScreen may ask you to confirm (More info, then Run anyway). Verify downloads against ``SHA256SUMS.txt``, or upgrade in-place via **Command Palette → Check for Updates**."
+          }
+          $sums = (Get-Content "release-assets/SHA256SUMS.txt" -Raw).Trim()
+          $changelogSection = ''
+          if (Test-Path CHANGELOG.md) {
+            $sections = @()
+            $current = $null
+            foreach ($line in Get-Content CHANGELOG.md) {
+              if ($line -match '^##\s+(.+)$') {
+                if ($current) { $sections += $current }
+                $current = @{ Heading = $Matches[1]; Body = @() }
+              } elseif ($current) {
+                $current.Body += $line
+              }
+            }
+            if ($current) { $sections += $current }
+            foreach ($s in $sections) {
+              $body = ($s.Body -join "`n").Trim()
+              if ($body) {
+                $heading = if ($s.Heading -match '^\[?Unreleased\]?$') { if ($env:IS_NIGHTLY -eq 'true') { "[Unreleased] ($env:VERSION)" } else { "[$env:VERSION]" } } else { $s.Heading }
+                $changelogSection = "### $heading`n`n$body"
+                break
+              }
+            }
+          }
+          $intro = if ($env:IS_NIGHTLY -eq 'true') {
+            "Rolling pre-release build of **Anitty** (``$env:VERSION``) from the ``windows`` branch, forked from [Ghostty](https://github.com/ghostty-org/ghostty). For stable versioned releases, see the [latest ``vX.Y.Z`` release](https://github.com/$env:REPOSITORY/releases/latest)."
+          } else {
+            "Anitty $env:VERSION, an unofficial native Win32 terminal emulator forked from [Ghostty](https://github.com/ghostty-org/ghostty)."
+          }
+          $notes = "$intro`n`n**Upstream base:** Ghostty ``$env:UPSTREAM_VERSION```n**Install:** download ``Anitty-Windows-Setup-x64-avx2.exe`` (recommended for 2013+ AVX2 CPUs) or ``Anitty-Windows-Setup-x64.exe`` (baseline compatibility) and run it (per-user, no admin needed).`n**Portable:** unzip ``Anitty-Windows-x64-avx2.zip`` or ``Anitty-Windows-x64.zip`` and run ``anitty\bin\anitty.exe``.`n**In-App Update:** run ``Check for Updates`` from the Command Palette (``ctrl+shift+p``) to automatically download (choosing ``-avx2`` on AVX2 CPUs), SHA-256 verify, and install updates.`n`n$signingNotice`n`n### SHA-256 Checksums`n``````text`n$sums`n``````"
+
+          if ($changelogSection) {
+            $notes = $notes.Replace("`n`n$signingNotice", "`n`n### Recent Changes`n`n$changelogSection`n`n$signingNotice")
+          }
+
+          if ($env:IS_NIGHTLY -eq 'true') {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -fa nightly -m "Anitty Nightly ($env:VERSION)" $env:TARGET_SHA
+            if ($LASTEXITCODE -ne 0) { throw "git tag nightly failed with $LASTEXITCODE" }
+            git push --force origin refs/tags/nightly
+            if ($LASTEXITCODE -ne 0) { throw "git push nightly failed with $LASTEXITCODE" }
+            gh release view nightly --repo $env:REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) {
+              gh release upload nightly @files --repo $env:REPOSITORY --clobber
+              if ($LASTEXITCODE -ne 0) { throw "gh release upload nightly failed with $LASTEXITCODE" }
+              gh release edit nightly --repo $env:REPOSITORY --title "Anitty Nightly" --notes $notes --prerelease
             } else {
-              "If this build was produced without a code-signing certificate configured, Windows SmartScreen may ask you to confirm (More info, then Run anyway). Verify downloads against ``SHA256SUMS.txt``, or upgrade in-place via **Command Palette → Check for Updates**."
+              gh release create nightly @files --repo $env:REPOSITORY --target $env:TARGET_SHA --title "Anitty Nightly" --notes $notes --prerelease
             }
-            $sums = (Get-Content "release-assets/SHA256SUMS.txt" -Raw).Trim()
-            $changelogSection = ''
-            if (Test-Path CHANGELOG.md) {
-              $sections = @()
-              $current = $null
-              foreach ($line in Get-Content CHANGELOG.md) {
-                if ($line -match '^##\s+(.+)$') {
-                  if ($current) { $sections += $current }
-                  $current = @{ Heading = $Matches[1]; Body = @() }
-                } elseif ($current) {
-                  $current.Body += $line
-                }
-              }
-              if ($current) { $sections += $current }
-              foreach ($s in $sections) {
-                $body = ($s.Body -join "`n").Trim()
-                if ($body) {
-                  $heading = if ($s.Heading -match '^\[?Unreleased\]?$') { "[$env:VERSION]" } else { $s.Heading }
-                  $changelogSection = "### $heading`n`n$body"
-                  break
-                }
-              }
+          } else {
+            gh release view $env:TAG --repo $env:REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) {
+              gh release upload $env:TAG @files --repo $env:REPOSITORY --clobber
+            } else {
+              gh release create $env:TAG @files --repo $env:REPOSITORY --target $env:TARGET_SHA --title "Anitty $env:VERSION" --notes $notes
             }
-            $notes = "Anitty $env:VERSION, an unofficial native Win32 terminal emulator forked from [Ghostty](https://github.com/ghostty-org/ghostty).`n`n**Install:** download ``Anitty-Windows-Setup-x64-avx2.exe`` (recommended for 2013+ AVX2 CPUs) or ``Anitty-Windows-Setup-x64.exe`` (baseline compatibility) and run it (per-user, no admin needed).`n**Portable:** unzip ``Anitty-Windows-x64-avx2.zip`` or ``Anitty-Windows-x64.zip`` and run ``anitty\bin\anitty.exe``.`n**In-App Update:** run ``Check for Updates`` from the Command Palette (``ctrl+shift+p``) to automatically download (choosing ``-avx2`` on AVX2 CPUs), SHA-256 verify, and install updates.`n`n$signingNotice`n`n### SHA-256 Checksums`n``````text`n$sums`n``````"
-
-            if ($changelogSection) {
-              $notes = $notes.Replace("`n`n$signingNotice", "`n`n### Recent Changes`n`n$changelogSection`n`n$signingNotice")
-            }
-
-            gh release create $env:TAG @files --repo $env:REPOSITORY --target $env:TARGET_SHA --title "Anitty $env:VERSION" --notes $notes
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed with $LASTEXITCODE" }
 
       - name: Stamp CHANGELOG and README
-        if: env.SKIP_RELEASE != 'true' && (github.ref == 'refs/heads/windows' || github.ref_type == 'tag')
+        if: env.SKIP_RELEASE != 'true' && env.IS_NIGHTLY != 'true' && (github.ref == 'refs/heads/windows' || github.ref_type == 'tag')
         shell: pwsh
         run: |
           $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }

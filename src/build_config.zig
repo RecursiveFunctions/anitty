@@ -16,6 +16,7 @@ pub const ReleaseChannel = BuildConfig.ReleaseChannel;
 /// The semantic version of this build.
 pub const version = options.app_version;
 pub const version_string = options.app_version_string;
+pub const upstream_version_string = options.upstream_version_string;
 
 /// The release channel for this build.
 pub const release_channel = std.meta.stringToEnum(ReleaseChannel, @tagName(options.release_channel)).?;

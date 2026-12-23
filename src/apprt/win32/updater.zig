@@ -1224,6 +1224,8 @@ test "updater: isNewerVersion" {
     try testing.expect(isNewerVersion("1.4.1-windows.19243.g20d8b93", "v1.4.1"));
     try testing.expect(isNewerVersion("1.4.1", "v1.4.2"));
     try testing.expect(isNewerVersion("1.4.2", "v1.5.0"));
+    try testing.expect(isNewerVersion("1.4.2-nightly+abc1234", "v1.4.2"));
+    try testing.expect(!isNewerVersion("1.4.2-nightly+abc1234", "v1.4.1"));
     try testing.expect(!isNewerVersion("1.4.1", "v1.4.1"));
     try testing.expect(!isNewerVersion("1.4.2", "v1.4.1"));
     try testing.expect(!isNewerVersion("1.3.1", "v1.3.1"));
